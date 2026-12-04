@@ -25,7 +25,7 @@ from .utils import (
     benjamini_hochberg,
 )
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 __author__ = "Dr. Abdullah Mohammad Ghazi Al khatib"
 __department__ = "Department of Banking and Financial Institutions"
 __faculty__ = "Faculty of Administrative Sciences"

@@ -1,5 +1,5 @@
-import numpy as np
 import gc
+import numpy as np
 from sklearn.ensemble import (
     RandomForestRegressor,
     ExtraTreesRegressor,
@@ -55,76 +55,34 @@ def _set_tf_seed(seed):
 def create_model(model_type, input_shape, **kwargs):
     model_type = model_type.lower()
     seed = kwargs.get("random_state", 42)
-
     if model_type == "random_forest":
-        return RandomForestRegressor(
-            n_estimators=kwargs.get("n_estimators", 100),
-            max_depth=kwargs.get("max_depth", None),
-            n_jobs=kwargs.get("n_jobs", -1),
-            random_state=seed,
-        )
+        return RandomForestRegressor(n_estimators=kwargs.get("n_estimators", 100), max_depth=kwargs.get("max_depth", None), n_jobs=kwargs.get("n_jobs", -1), random_state=seed)
     elif model_type == "extra_trees":
-        return ExtraTreesRegressor(
-            n_estimators=kwargs.get("n_estimators", 100),
-            max_depth=kwargs.get("max_depth", None),
-            n_jobs=kwargs.get("n_jobs", -1),
-            random_state=seed,
-        )
+        return ExtraTreesRegressor(n_estimators=kwargs.get("n_estimators", 100), max_depth=kwargs.get("max_depth", None), n_jobs=kwargs.get("n_jobs", -1), random_state=seed)
     elif model_type == "gradient_boosting":
-        return GradientBoostingRegressor(
-            n_estimators=kwargs.get("n_estimators", 100),
-            learning_rate=kwargs.get("learning_rate", 0.05),
-            max_depth=kwargs.get("max_depth", 3),
-            random_state=seed,
-        )
+        return GradientBoostingRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", 3), random_state=seed)
     elif model_type == "hist_gradient_boosting":
-        return HistGradientBoostingRegressor(
-            max_iter=kwargs.get("max_iter", kwargs.get("n_estimators", 100)),
-            learning_rate=kwargs.get("learning_rate", 0.05),
-            max_depth=kwargs.get("max_depth", None),
-            l2_regularization=kwargs.get("l2_regularization", 0.1),
-            random_state=seed,
-        )
+        return HistGradientBoostingRegressor(max_iter=kwargs.get("max_iter", kwargs.get("n_estimators", 100)), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", None), l2_regularization=kwargs.get("l2_regularization", 0.1), random_state=seed)
     elif model_type == "kernel_ridge":
-        return KernelRidge(
-            kernel=kwargs.get("kernel", "rbf"),
-            alpha=kwargs.get("alpha", 1.0),
-            gamma=kwargs.get("gamma", None),
-        )
+        return KernelRidge(kernel=kwargs.get("kernel", "rbf"), alpha=kwargs.get("alpha", 1.0), gamma=kwargs.get("gamma", None))
     elif model_type == "xgboost":
         if not XGB_AVAILABLE:
             raise ImportError("Run: pip install xgboost")
-        return XGBRegressor(
-            n_estimators=kwargs.get("n_estimators", 100),
-            learning_rate=kwargs.get("learning_rate", 0.05),
-            max_depth=kwargs.get("max_depth", 4),
-            verbosity=0,
-            random_state=seed,
-            n_jobs=kwargs.get("n_jobs", -1),
-        )
+        return XGBRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", 4), verbosity=0, random_state=seed, n_jobs=kwargs.get("n_jobs", -1))
     elif model_type == "lightgbm":
         if not LGBM_AVAILABLE:
             raise ImportError("Run: pip install lightgbm")
-        return LGBMRegressor(
-            n_estimators=kwargs.get("n_estimators", 100),
-            learning_rate=kwargs.get("learning_rate", 0.05),
-            max_depth=kwargs.get("max_depth", -1),
-            random_state=seed,
-            n_jobs=kwargs.get("n_jobs", -1),
-            verbose=-1,
-        )
+        return LGBMRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", -1), random_state=seed, n_jobs=kwargs.get("n_jobs", -1), verbose=-1)
     elif model_type in DL_MODELS:
         if not TF_AVAILABLE:
             raise ImportError("Run: pip install tensorflow")
         _set_tf_seed(seed)
-
         lr = kwargs.get("learning_rate", 0.002)
         h = kwargs.get("hidden_units", 64)
         dr = kwargs.get("dropout_rate", 0.1)
         wd = kwargs.get("weight_decay", 1e-4)
         clipnorm = kwargs.get("clipnorm", 1.0)
         reg = l2(wd) if wd and wd > 0 else None
-
         if model_type == "res_mlp":
             dim = input_shape if isinstance(input_shape, int) else input_shape[0]
             inp = Input(shape=(dim,))
@@ -133,8 +91,7 @@ def create_model(model_type, input_shape, **kwargs):
             hid = Dense(h, activation="relu", kernel_regularizer=reg)(hid)
             res = Add()([proj, hid])
             out = Dense(max(8, h // 2), activation="relu", kernel_regularizer=reg)(res)
-            out = Dense(1)(out)
-            m = Model(inputs=inp, outputs=out)
+            m = Model(inputs=inp, outputs=Dense(1)(out))
         else:
             m = Sequential()
             if model_type == "mlp":
@@ -172,11 +129,9 @@ def create_model(model_type, input_shape, **kwargs):
                 if dr > 0:
                     m.add(Dropout(dr))
                 m.add(Dense(1))
-
         m.compile(optimizer=Adam(learning_rate=lr, clipnorm=clipnorm), loss="mse")
         return m
-    else:
-        raise ValueError(f"Unknown model type: {model_type}")
+    raise ValueError(f"Unknown model type: {model_type}")
 
 
 def fit_model(model, X_train, y_train, model_type, **kwargs):
@@ -184,22 +139,14 @@ def fit_model(model, X_train, y_train, model_type, **kwargs):
     if model_type not in DL_MODELS:
         model.fit(X_train, y_train)
         return
-
     epochs = kwargs.get("epochs", 30)
     batch_size = kwargs.get("batch_size", 32)
     early_stopping = kwargs.get("early_stopping", True)
     val_split = kwargs.get("validation_split", 0.15)
-
     fit_kwargs = {"epochs": epochs, "batch_size": batch_size, "verbose": 0}
     if early_stopping and len(X_train) >= 30 and 0.0 < val_split < 0.5:
         fit_kwargs["validation_split"] = val_split
-        fit_kwargs["callbacks"] = [
-            EarlyStopping(
-                monitor="val_loss",
-                patience=kwargs.get("patience", 5),
-                restore_best_weights=True,
-            )
-        ]
+        fit_kwargs["callbacks"] = [EarlyStopping(monitor="val_loss", patience=kwargs.get("patience", 5), restore_best_weights=True)]
     model.fit(X_train, y_train, **fit_kwargs)
 
 
@@ -214,6 +161,7 @@ def predict_model(model, X_val, model_type, batch_size=2048):
 
 
 def clean_backend(clear_tf=True):
-    if clear_tf and TF_AVAILABLE:
-        tf.keras.backend.clear_session()
-    gc.collect()
+    if clear_tf:
+        if TF_AVAILABLE:
+            tf.keras.backend.clear_session()
+        gc.collect()

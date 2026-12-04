@@ -5,11 +5,11 @@ with open("README.md", "r", encoding="utf-8") as fh:
 
 setup(
     name="deep-nonlinear-causality",
-    version="1.1.0",
+    version="1.2.0",
     author="Dr. Abdullah Mohammad Ghazi Al khatib",
     author_email="abduall.kh.foas@aspu.edu.sy",
     maintainer_email="genius.275@hotmail.com",
-    description="Multivariate and Panel Nonlinear Granger Causality Detection with Deep Learning and Machine Learning",
+    description="Calibrated Multivariate and Panel Nonlinear Granger Causality Detection with Deep Learning and Machine Learning",
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/ABDULLAH-AL-KHATIB/deep-nonlinear-causality",
