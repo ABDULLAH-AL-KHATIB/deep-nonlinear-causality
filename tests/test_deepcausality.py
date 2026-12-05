@@ -33,6 +33,54 @@ def test_bootstraps_and_fdr():
     assert np.allclose(benjamini_hochberg([0.001, 0.04, 0.5]), [0.003, 0.06, 0.5])
 
 
+def test_precision_validation_and_permutation_resolution():
+    from deepcausality.utils import to_2d_array
+
+    values = np.array([1.0, 1.0 + 1e-10, 1.0 + 2e-10], dtype=np.float64)
+    assert to_2d_array(values).dtype == np.float64
+    assert to_2d_array(values, dtype=np.float32).dtype == np.float32
+
+    engine = CausalityTest(random_state=9)
+    rng = np.random.default_rng(9)
+    x = rng.normal(size=120)
+    y = np.roll(x, 1) + rng.normal(scale=0.2, size=120)
+    with pytest.raises(ValueError, match="minimum attainable p-value"):
+        engine.run_test(y, x, lag=1, model_type="hist_gradient_boosting", n_permutations=9)
+    with pytest.raises(ValueError, match="constant"):
+        engine.run_test(y, np.ones_like(x), lag=1, model_type="hist_gradient_boosting", n_permutations=29)
+    with pytest.raises(ValueError, match="Target y is constant"):
+        engine.run_test(np.ones_like(y), x, lag=1, model_type="hist_gradient_boosting", n_permutations=29)
+    with pytest.raises(ValueError, match="Unsupported parameters"):
+        engine.run_test(y, x, lag=1, model_type="hist_gradient_boosting", n_permutations=29, typo_parameter=1)
+
+
+def test_sequential_and_parallel_permutations_are_identical():
+    rng = np.random.default_rng(1234)
+    n = 190
+    x = rng.normal(size=n)
+    y = np.zeros(n)
+    for t in range(2, n):
+        y[t] = 0.3 * y[t - 1] + 0.5 * x[t - 1] ** 2 + rng.normal(scale=0.2)
+
+    engine = CausalityTest(random_state=2026)
+    common = dict(
+        y=y, x=x, lag=2, model_type="hist_gradient_boosting",
+        max_iter=25, n_permutations=21, test_size=0.2, random_state=77,
+    )
+    serial = engine.run_test(**common, n_jobs_perm=1)
+    parallel = engine.run_test(**common, n_jobs_perm=2)
+    assert serial["null_distribution"] == pytest.approx(parallel["null_distribution"], abs=0.0, rel=0.0)
+    assert serial["p_value"] == parallel["p_value"]
+    assert serial["observed_statistic"] == pytest.approx(parallel["observed_statistic"], abs=0.0, rel=0.0)
+
+
+def test_network_pair_limit_fails_before_estimation():
+    engine = CausalityTest(random_state=1)
+    frame = pd.DataFrame({"a": np.arange(30), "b": np.arange(30) ** 2, "c": np.arange(30) ** 3})
+    with pytest.raises(ValueError, match="exceeding max_pairs"):
+        engine.causality_network(frame, max_pairs=2)
+
+
 def test_parallel_ml_effect_sizes_and_plots(tmp_path):
     rng = np.random.default_rng(42)
     n = 260
