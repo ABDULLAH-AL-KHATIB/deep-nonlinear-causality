@@ -1,4 +1,3 @@
-import warnings
 import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
@@ -20,7 +19,45 @@ from .utils import (
     apply_knn_x_swap,
     benjamini_hochberg,
 )
-from .models import DL_MODELS, SEQ_MODELS, create_model, fit_model, predict_model, clean_backend
+from .models import (
+    DL_MODELS, SEQ_MODELS, create_model, fit_model, predict_model,
+    clean_backend, validate_model_kwargs,
+)
+
+
+def _validate_test_configuration(alpha, n_permutations, test_size, n_jobs_perm):
+    """Validate test design and attainable Monte Carlo p-value resolution."""
+    if isinstance(alpha, bool) or not np.isfinite(alpha) or not 0.0 < float(alpha) < 1.0:
+        raise ValueError("alpha must be strictly between 0 and 1.")
+    if isinstance(n_permutations, bool) or int(n_permutations) != n_permutations or int(n_permutations) < 1:
+        raise ValueError("n_permutations must be a positive integer.")
+    n_permutations = int(n_permutations)
+    p_value_floor = 1.0 / (n_permutations + 1.0)
+    if p_value_floor >= alpha:
+        raise ValueError(
+            f"n_permutations={n_permutations} gives a minimum attainable p-value "
+            f"of {p_value_floor:.6g}, which is not below alpha={alpha}. "
+            "Increase n_permutations or choose a larger alpha."
+        )
+    if not np.isfinite(test_size) or not 0.0 < float(test_size) < 1.0:
+        raise ValueError("test_size must be strictly between 0 and 1.")
+    if isinstance(n_jobs_perm, bool) or not isinstance(n_jobs_perm, (int, np.integer)) or n_jobs_perm == 0:
+        raise ValueError("n_jobs_perm must be a non-zero integer (use -1 for all cores).")
+    return n_permutations
+
+
+def _validate_non_degenerate(y_arr, x_arr):
+    """Reject constant target/source series, for which predictive tests are undefined."""
+    if np.any(np.ptp(y_arr, axis=0) == 0):
+        raise ValueError("Target y is constant; nonlinear Granger predictability is undefined.")
+    if np.any(np.ptp(x_arr, axis=0) == 0):
+        raise ValueError("At least one source x column is constant; remove constant source columns before testing.")
+
+
+def _make_permutation_rngs(seed, n_permutations):
+    """Create independent deterministic RNG streams, independent of execution mode."""
+    children = np.random.SeedSequence(int(seed)).spawn(int(n_permutations))
+    return [np.random.default_rng(child) for child in children]
 
 
 def _scale_features(X_tr, X_te):
@@ -115,6 +152,8 @@ def _select_lag_ts(y_arr, z_arr, model_key, is_seq, is_dl, max_lag, test_size, s
         clean_backend(clear_tf=is_dl)
         if mse < best_mse:
             best_mse, best_lag = mse, cand
+    if not np.isfinite(best_mse):
+        raise ValueError("Automatic time-series lag selection found no valid candidate. Increase the training sample or reduce max_lag.")
     return best_lag
 
 
@@ -134,6 +173,8 @@ def _select_lag_panel(y, x, entity_id, time, z, model_key, is_seq, is_dl, max_la
         clean_backend(clear_tf=is_dl)
         if mse < best_mse:
             best_mse, best_lag = mse, cand
+    if not np.isfinite(best_mse):
+        raise ValueError("Automatic panel lag selection found no valid candidate. Increase observations per entity or reduce max_lag.")
     return best_lag
 
 
@@ -148,9 +189,8 @@ class CausalityTest:
         conditional_null="residual", knn_k=7, scale=True, alpha=0.05,
         n_jobs_perm=1, warm_start=False, warm_start_epochs=None, **kwargs,
     ):
-        if not (0.0 < alpha < 1.0):
-            raise ValueError("alpha must be strictly between 0 and 1 (use kr_alpha for KernelRidge regularization).")
-        model_key = model_type.lower()
+        n_permutations = _validate_test_configuration(alpha, n_permutations, test_size, n_jobs_perm)
+        model_key = str(model_type).lower()
         is_dl, is_seq = model_key in DL_MODELS, model_key in SEQ_MODELS
         scale_y = scale and (is_dl or model_key == "kernel_ridge")
         cond_mode = _resolve_conditional_null(z is not None, conditional_null)
@@ -159,12 +199,27 @@ class CausalityTest:
 
         model_kwargs = dict(kwargs)
         base_seed = model_kwargs.pop("random_state", self.random_state)
+        if base_seed is None:
+            base_seed = int(np.random.SeedSequence().generate_state(1)[0])
+        if isinstance(base_seed, bool) or not isinstance(base_seed, (int, np.integer)) or int(base_seed) < 0:
+            raise ValueError("random_state must be a non-negative integer or None.")
+        base_seed = int(base_seed)
+        validate_model_kwargs(model_key, model_kwargs)
+        if warm_start and not is_dl:
+            raise ValueError("warm_start is available only for TensorFlow neural models.")
         clean_backend(clear_tf=is_dl)
 
         y_arr, x_arr = to_2d_array(y, "y"), to_2d_array(x, "x")
         z_arr = to_2d_array(z, "z") if z is not None else None
+        if len(y_arr) != len(x_arr) or (z_arr is not None and len(z_arr) != len(y_arr)):
+            raise ValueError("y, x, and z must have the same number of observations.")
+        _validate_non_degenerate(y_arr, x_arr)
         if isinstance(lag, str) and lag.lower() == "auto":
+            if isinstance(max_lag, bool) or not isinstance(max_lag, (int, np.integer)) or max_lag < 1:
+                raise ValueError("max_lag must be a positive integer.")
             lag = _select_lag_ts(y_arr, z_arr, model_key, is_seq, is_dl, max_lag, test_size, base_seed, scale, scale_y, model_kwargs)
+        elif isinstance(lag, str):
+            raise ValueError("lag must be a positive integer or 'auto'.")
         X_f, X_r, y_t = prepare_sequential_data(y_arr, x_arr, lag=lag, z=z_arr) if is_seq else prepare_data(y_arr, x_arr, lag=lag, z=z_arr)
 
         n_samples = len(y_t)
@@ -206,18 +261,20 @@ class CausalityTest:
                 x_p = sample_residual_conditional_x(resid_info, block_size=block_size, rng=rng_i, lag=lag, bootstrap_type=bootstrap_type) if cond_mode == "residual" else block_permutation(x_arr, block_size=block_size, rng=rng_i, lag=lag, bootstrap_type=bootstrap_type)
                 X_fp, _, _ = prepare_sequential_data(y_arr, x_p, lag=lag, z=z_arr) if is_seq else prepare_data(y_arr, x_p, lag=lag, z=z_arr)
                 X_fp_tr, X_fp_te = X_fp[:split], X_fp[split:]
-            kw_i = {**perm_kw, "_inner_single_thread": True} if inner_single else perm_kw
+            # Fix estimator-level threading across serial/parallel inference paths.
+            kw_i = {**perm_kw, "_inner_single_thread": True}
             pred_p = _fit_and_predict(model_key, X_fp_tr, X_fp_te, y_tr, seed=base_seed + i + 1, scale=scale, scale_y=scale_y, init_weights=warm_weights, **kw_i)
             return (mse_r - float(mean_squared_error(y_te, pred_p))) / (mse_r + 1e-12)
 
+        permutation_rngs = _make_permutation_rngs(base_seed, n_permutations)
         if (not is_dl) and n_jobs_perm != 1:
             p_stats = Parallel(n_jobs=n_jobs_perm)(
-                delayed(_one_perm)(i, np.random.default_rng(base_seed + 10000 + i), True) for i in range(n_permutations)
+                delayed(_one_perm)(i, permutation_rngs[i], True) for i in range(n_permutations)
             )
         else:
             p_stats = []
             for i in range(n_permutations):
-                p_stats.append(_one_perm(i, self.rng, False))
+                p_stats.append(_one_perm(i, permutation_rngs[i], False))
                 if is_dl:
                     clean_backend(clear_tf=True)
 
@@ -248,9 +305,18 @@ class CausalityTest:
         rel = "bidirectional" if (c_xy and c_yx) else ("x_causes_y" if c_xy else ("y_causes_x" if c_yx else "no_causality"))
         return {"x_to_y": res_xy, "y_to_x": res_yx, "relationship": rel}
 
-    def causality_network(self, data, variables=None, conditional=True, alpha=0.05, fdr=True, **kwargs):
+    def causality_network(self, data, variables=None, conditional=True, alpha=0.05, fdr=True, max_pairs=None, **kwargs):
+        """Test ordered variable pairs and guard the O(V^2) search size."""
         df = pd.DataFrame(data) if not isinstance(data, pd.DataFrame) else data
         cols = list(variables) if variables is not None else list(df.columns)
+        if len(cols) < 2 or len(set(cols)) != len(cols):
+            raise ValueError("variables must contain at least two unique column names.")
+        n_pairs = len(cols) * (len(cols) - 1)
+        if max_pairs is not None:
+            if isinstance(max_pairs, bool) or int(max_pairs) != max_pairs or int(max_pairs) < 1:
+                raise ValueError("max_pairs must be a positive integer or None.")
+            if n_pairs > int(max_pairs):
+                raise ValueError(f"Network request contains {n_pairs} ordered pairs, exceeding max_pairs={max_pairs}.")
         records = []
         for src in cols:
             for tgt in cols:
@@ -292,9 +358,8 @@ class PanelCausalityTest:
         knn_k=7, entity_effects="demean", weighting="pooled", scale=True, alpha=0.05,
         n_jobs_perm=1, warm_start=False, warm_start_epochs=None, **kwargs,
     ):
-        if not (0.0 < alpha < 1.0):
-            raise ValueError("alpha must be strictly between 0 and 1 (use kr_alpha for KernelRidge regularization).")
-        model_key = model_type.lower()
+        n_permutations = _validate_test_configuration(alpha, n_permutations, test_size, n_jobs_perm)
+        model_key = str(model_type).lower()
         is_dl, is_seq = model_key in DL_MODELS, model_key in SEQ_MODELS
         scale_y = scale and (is_dl or model_key == "kernel_ridge")
         cond_mode = _resolve_conditional_null(z is not None, conditional_null)
@@ -303,9 +368,27 @@ class PanelCausalityTest:
 
         model_kwargs = dict(kwargs)
         base_seed = model_kwargs.pop("random_state", self.random_state)
+        if base_seed is None:
+            base_seed = int(np.random.SeedSequence().generate_state(1)[0])
+        if isinstance(base_seed, bool) or not isinstance(base_seed, (int, np.integer)) or int(base_seed) < 0:
+            raise ValueError("random_state must be a non-negative integer or None.")
+        base_seed = int(base_seed)
+        validate_model_kwargs(model_key, model_kwargs)
+        if warm_start and not is_dl:
+            raise ValueError("warm_start is available only for TensorFlow neural models.")
+        y_check, x_check = to_2d_array(y, "y"), to_2d_array(x, "x")
+        if len(y_check) != len(x_check) or (z is not None and len(to_2d_array(z, "z")) != len(y_check)):
+            raise ValueError("y, x, and z must have the same number of observations.")
+        _validate_non_degenerate(y_check, x_check)
         clean_backend(clear_tf=is_dl)
         if isinstance(lag, str) and lag.lower() == "auto":
+            if isinstance(max_lag, bool) or not isinstance(max_lag, (int, np.integer)) or max_lag < 1:
+                raise ValueError("max_lag must be a positive integer.")
             lag = _select_lag_panel(y, x, entity_id, time, z, model_key, is_seq, is_dl, max_lag, test_size, entity_effects, base_seed, scale, scale_y, model_kwargs)
+        elif isinstance(lag, str):
+            raise ValueError("lag must be a positive integer or 'auto'.")
+        if weighting not in ("pooled", "entity_equal"):
+            raise ValueError("weighting must be 'pooled' or 'entity_equal'.")
         entities = split_panel_entities(y=y, x=x, entity_id=entity_id, time=time, lag=lag, z=z, test_size=test_size, entity_effects=entity_effects)
         if cond_mode == "residual":
             attach_panel_conditional_residuals(entities, lag=lag, entity_effects=entity_effects, seed=base_seed)
@@ -358,19 +441,21 @@ class PanelCausalityTest:
                     entities, lag=lag, sequential=is_seq, entity_effects=entity_effects,
                     permute_x=True, block_size=block_size, rng=rng_i, bootstrap_type=bootstrap_type, conditional_null=cond_mode
                 )
-            kw_i = {**perm_kw, "_inner_single_thread": True} if inner_single else perm_kw
+            # Fix estimator-level threading across serial/parallel inference paths.
+            kw_i = {**perm_kw, "_inner_single_thread": True}
             pred_p = _fit_and_predict(model_key, X_fp_tr, X_fp_te, y_tr, seed=base_seed + i + 1, scale=scale, scale_y=scale_y, init_weights=warm_weights, **kw_i)
             mse_p, _ = _compute_mse(y_te, pred_p, te_slices=te_slices, weighting=weighting)
             return (mse_r - mse_p) / (mse_r + 1e-12)
 
+        permutation_rngs = _make_permutation_rngs(base_seed, n_permutations)
         if (not is_dl) and n_jobs_perm != 1:
             p_stats = Parallel(n_jobs=n_jobs_perm)(
-                delayed(_one_perm)(i, np.random.default_rng(base_seed + 10000 + i), True) for i in range(n_permutations)
+                delayed(_one_perm)(i, permutation_rngs[i], True) for i in range(n_permutations)
             )
         else:
             p_stats = []
             for i in range(n_permutations):
-                p_stats.append(_one_perm(i, self.rng, False))
+                p_stats.append(_one_perm(i, permutation_rngs[i], False))
                 if is_dl:
                     clean_backend(clear_tf=True)
 
@@ -405,8 +490,17 @@ class PanelCausalityTest:
         rel = "bidirectional" if (c_xy and c_yx) else ("x_causes_y" if c_xy else ("y_causes_x" if c_yx else "no_causality"))
         return {"x_to_y": res_xy, "y_to_x": res_yx, "relationship": rel}
 
-    def causality_network(self, df, entity_col, time_col=None, variables=None, conditional=True, alpha=0.05, fdr=True, **kwargs):
+    def causality_network(self, df, entity_col, time_col=None, variables=None, conditional=True, alpha=0.05, fdr=True, max_pairs=None, **kwargs):
+        """Test ordered panel variable pairs and guard the O(V^2) search size."""
         cols = list(variables) if variables is not None else [c for c in df.columns if c not in (entity_col, time_col)]
+        if len(cols) < 2 or len(set(cols)) != len(cols):
+            raise ValueError("variables must contain at least two unique column names.")
+        n_pairs = len(cols) * (len(cols) - 1)
+        if max_pairs is not None:
+            if isinstance(max_pairs, bool) or int(max_pairs) != max_pairs or int(max_pairs) < 1:
+                raise ValueError("max_pairs must be a positive integer or None.")
+            if n_pairs > int(max_pairs):
+                raise ValueError(f"Panel network request contains {n_pairs} ordered pairs, exceeding max_pairs={max_pairs}.")
         ent, t_arr = df[entity_col].to_numpy(), (df[time_col].to_numpy() if time_col is not None else None)
         records = []
         for src in cols:
