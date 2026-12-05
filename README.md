@@ -5,27 +5,25 @@
 [![ORCID](https://img.shields.io/badge/ORCID-0000--0002--1352--2348-green.svg)](https://orcid.org/0000-0002-1352-2348)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A Python framework for nonlinear, predictive Granger-causality testing in time-series and panel data. It compares restricted and full forecasting models, evaluates the incremental predictive contribution of lagged (X), and obtains a one-sided permutation p-value.
+A Python framework for nonlinear, predictive Granger-causality testing in time-series and panel data. It compares restricted and full forecasting models, evaluates the incremental predictive contribution of lagged `X`, and obtains a one-sided permutation *p*-value.
 
 **Author:** Dr. Abdullah Mohammad Ghazi Al khatib  
 **Department:** Department of Banking and Financial Institutions, Faculty of Administrative Sciences  
 **Affiliation:** Al-Sham Private University, Al-Tal, Syrian Arab Republic  
-**Academic email:** [abduall.kh.foas@aspu.edu.sy](mailto:abduall.kh.foas@aspu.edu.sy)  
-**ORCID:** [0000-0002-1352-2348](https://orcid.org/0000-0002-1352-2348)  
+**Academic email:** abduall.kh.foas@aspu.edu.sy  
+**ORCID:** 0000-0002-1352-2348  
 **Version:** 1.3.0
 
 ## What the package does
-
-- **Restricted/full model comparison:** the restricted model uses lags of (Y) (and lags of (Z), when supplied); the full model additionally uses lags of (X).
+- **Restricted/full model comparison:** the restricted model uses lags of `Y` (and lags of `Z`, when supplied); the full model additionally uses lags of `X`.
 - **Nonlinear learners:** random forest, extra trees, gradient boosting, histogram gradient boosting, kernel ridge, optional XGBoost and LightGBM, and optional neural models (MLP, residual MLP, LSTM, GRU, CNN and CNN-LSTM).
-- **Permutation inference:** circular or stationary block resampling for the unconditional null; optional residual-based or nearest-neighbour conditional resampling when (Z) is supplied.
+- **Permutation inference:** circular or stationary block resampling for the unconditional null; optional residual-based or nearest-neighbour conditional resampling when `Z` is supplied.
 - **Panel support:** entity-specific chronological splits, optional entity effects, pooled or entity-equal test-error weighting.
-- **Diagnostics and plots:** effect-size fields, null distribution, bidirectional tests, network tests with Benjamini-Hochberg adjusted p-values, and plotting helpers.
+- **Diagnostics and plots:** effect-size fields, null distribution, bidirectional tests, network tests with Benjamini–Hochberg adjusted *p*-values, and plotting helpers.
 
 The method is a predictive Granger-causality procedure. It does not by itself establish structural, intervention-based, or economic causality.
 
 ## Installation
-
 Core dependencies:
 
 ```bash
@@ -41,8 +39,7 @@ pip install --upgrade "deep-nonlinear-causality[all]"
 The `all` extra installs TensorFlow, XGBoost, LightGBM and pytest. XGBoost, LightGBM and TensorFlow are optional; use a model whose dependencies are installed.
 
 ## Quick start: conditional time-series test
-
-The following example generates reproducible synthetic data and tests whether past values of (X) improve prediction of (Y), conditional on (Z).
+The following example generates reproducible synthetic data and tests whether past values of `X` improve prediction of `Y`, conditional on `Z`.
 
 ```python
 import numpy as np
@@ -92,10 +89,9 @@ for key in (
     print(f"{key}: {result[key]}")
 ```
 
-Use a larger number of permutations for finer p-value resolution. With (B) permutations, the smallest attainable p-value under the plus-one calculation is (1/(B+1)). For example, 199 permutations cannot produce a p-value below 0.005.
+Use a larger number of permutations for finer *p*-value resolution. With `B` permutations, the smallest attainable *p*-value under the plus-one calculation is `1 / (B + 1)`. For example, 199 permutations cannot produce a *p*-value below `0.005`.
 
 ## Unconditional test
-
 Use `CausalityTest` when no conditioning variables are required:
 
 ```python
@@ -114,7 +110,6 @@ result = CausalityTest(random_state=42).run_test(
 If `z` is omitted, the implementation uses the unconditional block-permutation null. When `z` is supplied, `conditional_null` can be `"residual"`, `"knn"`, or `"unconditional"`.
 
 ## Bidirectional and network analysis
-
 ```python
 from deepcausality import CausalityTest
 
@@ -139,11 +134,10 @@ print(bi["relationship"])
 # print(network)
 ```
 
-Network p-values are adjusted using the Benjamini-Hochberg procedure when `fdr=True`. The package reports both raw and adjusted p-values; interpret the adjusted column for the specified family of tests.
+Network *p*-values are adjusted using the Benjamini–Hochberg procedure when `fdr=True`. The package reports both raw and adjusted *p*-values; interpret the adjusted column for the specified family of tests.
 
 ## Panel data
-
-`PanelCausalityTest` accepts stacked observations and an entity identifier. Supply a time variable to order observations within entities.
+`PanelCausalityTest` accepts stacked observations and an entity identifier. Supply a `time` variable to order observations within entities.
 
 ```python
 from deepcausality import PanelCausalityTest
@@ -168,43 +162,38 @@ print(panel_result)
 Available entity-effect settings and weighting options are implementation-specific; consult the function signature and the theory note before interpreting panel estimates. The panel routine requires enough usable observations per entity and enough pooled training and test observations.
 
 ## Models and useful options
-
 Common `model_type` values:
 
 | Family | Values |
-|---|---|
+| :--- | :--- |
 | Scikit-learn tree models | `random_forest`, `extra_trees`, `gradient_boosting`, `hist_gradient_boosting` |
 | Kernel | `kernel_ridge` |
 | Optional boosting libraries | `xgboost`, `lightgbm` |
 | TensorFlow neural models | `mlp`, `res_mlp`, `lstm`, `gru`, `cnn`, `cnn_lstm` |
 
 Important arguments include:
-
 - `lag`: positive integer or `"auto"`. Automatic lag selection is based on a validation segment within the training portion.
 - `test_size`: final chronological holdout fraction.
-- `n_permutations`: number of null replicates; larger values improve p-value resolution at greater computational cost.
+- `n_permutations`: number of null replicates; larger values improve *p*-value resolution at greater computational cost.
 - `block_size`: block length; if omitted, a data-length- and lag-dependent default is used.
 - `bootstrap_type`: `"circular"` or `"stationary"`.
-- `conditional_null`: `"residual"`, `"knn"`, or `"unconditional"` when (Z) is present.
+- `conditional_null`: `"residual"`, `"knn"`, or `"unconditional"` when `Z` is present.
 - `n_jobs_perm`: parallel permutation workers for non-neural models; `-1` requests all available workers.
 - `warm_start`: optional neural-model weight initialization for permutation fits. This is a computational approximation and should be disclosed and sensitivity-checked in research applications.
 - `kr_alpha`: regularization parameter for kernel ridge (distinct from the test significance level `alpha`).
 
 ## Results and interpretation
-
 The returned dictionary includes:
-
 - `mse_restricted`, `mse_full`: test-set mean squared errors.
-- `observed_statistic`: relative reduction in test MSE, ((MSE_r-MSE_f)/(MSE_r+10^{-12})). It may be negative if the full model predicts worse.
+- `observed_statistic`: relative reduction in test MSE, `(MSE_r - MSE_f) / (MSE_r + 1e-12)`. It may be negative if the full model predicts worse.
 - `partial_r2` and `cohens_f2`: non-negative transformations of the relative MSE reduction, clipped as implemented.
-- `transfer_entropy_nats` and `transfer_entropy_bits`: Gaussian-equivalent scores calculated from one-half the log restricted/full MSE ratio. These are **not general nonparametric transfer-entropy estimators**; see [Mathematical foundations](docs/THEORY.md).
-- `p_value`, `null_distribution`, `null_mean`, `null_std`, `z_score`: permutation-inference outputs. The z-score is a descriptive standardized distance from the permutation-statistic mean, not a separately calibrated normal-theory test.
+- `transfer_entropy_nats` and `transfer_entropy_bits`: Gaussian-equivalent scores calculated from one-half the log restricted/full MSE ratio. These are not general nonparametric transfer-entropy estimators; see Mathematical foundations.
+- `p_value`, `null_distribution`, `null_mean`, `null_std`, `z_score`: permutation-inference outputs. The *z*-score is a descriptive standardized distance from the permutation-statistic mean, not a separately calibrated normal-theory test.
 - `n_train`, `n_test`, `lag`, `model_type`, `conditional_null`: run metadata.
 
 A statistically significant result means that the observed predictive gain is unusually large relative to the chosen permutation reference distribution. It does not prove a causal mechanism. Report the model, lag, split, null construction, block length, permutation count, random seed, and any multiple-testing correction.
 
 ## Plotting
-
 ```python
 from deepcausality.plotting import plot_causality_result
 
@@ -214,24 +203,20 @@ plot_causality_result(result, title="Conditional nonlinear Granger test")
 Other plotting helpers are `plot_causality_network`, `plot_bidirectional_comparison`, and `plot_panel_comparison`. Each accepts `save_path` and `show` arguments.
 
 ## Methodological notes and limitations
-
-1. **Chronological evaluation:** the primary time-series test trains on the earlier segment and evaluates on the later holdout. Preprocessing scalers are fitted on training data only.
-2. **Conditional residual null:** the current implementation predicts (X_t) from (Z_t), lagged (Z), and lagged (Y), then block-resamples residuals separately within the training and test segments. Its training residual predictions use non-shuffled K-fold splits; this is not strictly forward-chained cross-fitting. The procedure is an approximate conditional randomization scheme, not an exact finite-sample conditional test.
-3. **KNN null:** nearest-neighbour matching is constructed from restricted-model predictors separately in the training and test segments. It is an approximate conditional permutation method; results can depend on (k), scaling and neighbourhood geometry.
-4. **Permutation assumptions:** block resampling is intended to retain some local serial dependence. Validity depends on the data-generating process, block length, stationarity/mixing conditions and null construction. Check sensitivity to block size and null type.
-5. **Model selection:** automatic lag selection and all modelling choices should be specified transparently. For confirmatory work, select tuning parameters without using the final test outcomes.
-6. **Panel inference:** panel observations are processed within entities, but the resampling and pooled model structure do not automatically solve every form of cross-sectional dependence or unobserved heterogeneity.
-7. **Neural warm starts:** weight transfer and reduced permutation epochs change the permutation fitting procedure. Treat `warm_start=True` as an acceleration option requiring sensitivity analysis against `warm_start=False`.
-8. **No structural interpretation:** predictive Granger causality is not equivalent to intervention-based causality and does not rule out omitted variables, measurement error, structural breaks or common shocks.
+- **Chronological evaluation:** the primary time-series test trains on the earlier segment and evaluates on the later holdout. Preprocessing scalers are fitted on training data only.
+- **Conditional residual null:** the current implementation predicts `X_t` from `Z_t`, lagged `Z`, and lagged `Y`, then block-resamples residuals separately within the training and test segments. Its training residual predictions use non-shuffled K-fold splits; this is not strictly forward-chained cross-fitting. The procedure is an approximate conditional randomization scheme, not an exact finite-sample conditional test.
+- **KNN null:** nearest-neighbour matching is constructed from restricted-model predictors separately in the training and test segments. It is an approximate conditional permutation method; results can depend on `k`, scaling and neighbourhood geometry.
+- **Permutation assumptions:** block resampling is intended to retain some local serial dependence. Validity depends on the data-generating process, block length, stationarity/mixing conditions and null construction. Check sensitivity to block size and null type.
+- **Model selection:** automatic lag selection and all modelling choices should be specified transparently. For confirmatory work, select tuning parameters without using the final test outcomes.
+- **Panel inference:** panel observations are processed within entities, but the resampling and pooled model structure do not automatically solve every form of cross-sectional dependence or unobserved heterogeneity.
+- **Neural warm starts:** weight transfer and reduced permutation epochs change the permutation fitting procedure. Treat `warm_start=True` as an acceleration option requiring sensitivity analysis against `warm_start=False`.
+- **No structural interpretation:** predictive Granger causality is not equivalent to intervention-based causality and does not rule out omitted variables, measurement error, structural breaks or common shocks.
 
 ## Mathematical details
-
-See [docs/THEORY.md](docs/THEORY.md) for the implemented statistics, permutation construction, conditional-null algorithms, and interpretation boundaries.
+See [`docs/THEORY.md`](docs/THEORY.md) for the implemented statistics, permutation construction, conditional-null algorithms, and interpretation boundaries.
 
 ## Reproducibility
-
 Set `random_state` on the test class and record the package version, Python and dependency versions, model arguments, split settings, permutation count, block size, and hardware/software environment. Exact reproducibility of neural-network runs can depend on TensorFlow, hardware and deterministic-kernel settings.
 
 ## License
-
-MIT. See [LICENSE](LICENSE).
+MIT. See [`LICENSE`](LICENSE).
