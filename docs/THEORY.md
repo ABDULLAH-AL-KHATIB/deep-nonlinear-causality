@@ -1,9 +1,9 @@
 # Mathematical Foundations of `deep-nonlinear-causality` (version 1.3.0)
 
 **Author:** Dr. Abdullah Mohammad Ghazi Al khatib  
-**Affiliation:** Al-Sham Private University, Al-Tal, Syrian Arab Republic  
+**Affiliation:** Al-Sham Private University, Al-Tal, Syrian Arab Republic
 
-This note documents the statistics and resampling procedures implemented in version 1.3.0. The package implements predictive Granger-causality tests. The formulas below describe the software's reported quantities; they should not be read as establishing structural or intervention-based causality.
+This note documents the statistical and resampling procedures implemented in version 1.3.0. The package performs predictive Granger-causality tests: it compares out-of-sample prediction accuracy between a restricted model that excludes a candidate source and a full model that includes it. The formulas below describe the quantities reported by the software and do not, by themselves, establish causal identification.
 
 ---
 
@@ -21,14 +21,15 @@ $$
 \widehat{Y}_t^{(f)} = g_f\left(Y_{t-1:t-p},\; X_{t-1:t-p},\; Z_{t-1:t-p}\right).
 $$
 
-When no $Z$ is supplied, the restricted predictor uses only lags of $Y$. The functions $g_r$ and $g_f$ are fitted using the selected machine-learning or neural-network learner. The observations are ordered in time and split into an earlier training segment and a later test segment. Reported MSEs are calculated on the same held-out target observations:
+When no $Z$ is supplied, the restricted predictor uses only lags of $Y$. The functions $g_r$ and $g_f$ are fitted using the selected machine-learning or neural-network learner. For time-series data, observations should be partitioned into contiguous training and test segments, and the test segment must remain outside model fitting and lag selection.
 
 $$
-\text{MSE}_r = \frac{1}{N_{\text{te}}}\sum_{t\in\mathcal{T}_{\text{te}}}\left(Y_t - \widehat{Y}_t^{(r)}\right)^2, \qquad
+\text{MSE}_r = \frac{1}{N_{\text{te}}}\sum_{t\in\mathcal{T}_{\text{te}}}\left(Y_t - \widehat{Y}_t^{(r)}\right)^2,
+\qquad
 \text{MSE}_f = \frac{1}{N_{\text{te}}}\sum_{t\in\mathcal{T}_{\text{te}}}\left(Y_t - \widehat{Y}_t^{(f)}\right)^2.
 $$
 
-For panel tests, the software can instead average entity-specific test MSEs with equal entity weights.
+For panel data, the implementation can instead aggregate entity-specific test MSE values.
 
 ---
 
@@ -37,22 +38,23 @@ For panel tests, the software can instead average entity-specific test MSEs with
 The observed statistic is the relative reduction in test MSE:
 
 $$
-S_{\text{obs}} = \frac{\text{MSE}_r - \text{MSE}_f}{\text{MSE}_r + \varepsilon}, \qquad \varepsilon = 10^{-12}.
+S_{\text{obs}} = \frac{\text{MSE}_r-\text{MSE}_f}{\text{MSE}_r+\varepsilon},
+\qquad \varepsilon=10^{-12}.
 $$
 
-A positive value means the full model has lower test MSE; a negative value means adding lagged $X$ worsens the test prediction. The reported partial-$R^2$-style quantity is
+A positive value means that the full model has lower test MSE; a negative value means that including lagged $X$ worsens test prediction. The reported partial-$R^2$-style quantity is
 
 $$
-R^2_{\text{partial}} = \operatorname{clip}\left(S_{\text{obs}},\; 0,\; 1 - 10^{-12}\right),
+R^2_{\text{partial}} = \operatorname{clip}\left(S_{\text{obs}},0,1-10^{-12}\right),
 $$
 
 and the reported Cohen-style transformation is
 
 $$
-f^2 = \frac{R^2_{\text{partial}}}{1 - R^2_{\text{partial}} + 10^{-12}}.
+f^2 = \frac{R^2_{\text{partial}}}{1-R^2_{\text{partial}}+10^{-12}}.
 $$
 
-These are predictive-error effect-size transformations. They are not the conventional in-sample partial $R^2$ from a linear regression unless the relevant model assumptions and definitions coincide. Because negative $S_{\text{obs}}$ is clipped to zero for these two effect-size fields, retain and report $S_{\text{obs}}$ as well.
+These are predictive-error effect-size transformations. They are not the conventional in-sample partial $R^2$ from a linear regression unless the relevant model assumptions and definitions coincide. They should be interpreted descriptively and alongside uncertainty estimates.
 
 ---
 
@@ -61,37 +63,45 @@ These are predictive-error effect-size transformations. They are not the convent
 The implementation calculates
 
 $$
-\text{TE}^{(G)}_{\text{nats}} = \max\!\left(0,\; \frac{1}{2}\ln\frac{\max(\text{MSE}_r,\; 10^{-12})}{\max(\text{MSE}_f,\; 10^{-12})}\right), \qquad
+\text{TE}^{(G)}_{\text{nats}}
+=
+\max\left(0,
+\frac{1}{2}\ln\frac{\max(\text{MSE}_r,10^{-12})}
+{\max(\text{MSE}_f,10^{-12})}\right),
+$$
+
+$$
 \text{TE}^{(G)}_{\text{bits}} = \frac{\text{TE}^{(G)}_{\text{nats}}}{\ln 2}.
 $$
 
-The superscript $(G)$ emphasizes the Gaussian-equivalent interpretation. For correctly specified Gaussian prediction models with comparable conditioning information, a log ratio of prediction-error variances is related to conditional information/transfer entropy. In this package, the inputs are held-out MSEs from fitted predictive learners. For arbitrary nonlinear, non-Gaussian or misspecified settings, these fields are not a general estimator of conditional transfer entropy and should not be described as exact transfer entropy in the information-theoretic sense. The non-negative truncation is part of the implementation.
+The superscript $(G)$ emphasizes that this is a Gaussian-equivalent interpretation, not a direct estimate of differential Shannon entropy. Under correctly specified Gaussian prediction models with comparable conditioning information, a log ratio of prediction-error variances can be connected to a transfer-entropy quantity. In nonlinear or misspecified settings, the score is most safely described as a variance-reduction measure converted to nats or bits.
 
 ---
 
-## 4. Permutation statistic and *p*-value
+## 4. Permutation statistic and $p$-value
 
-For each permutation replicate $b = 1, \dots, B$, the candidate source is resampled under the selected null construction, a full model is refitted, and its test MSE is compared with the original restricted-model test MSE:
-
-$$
-S_b^* = \frac{\text{MSE}_r - \text{MSE}_{f,b}^*}{\text{MSE}_r + \varepsilon}.
-$$
-
-The reported one-sided Monte Carlo *p*-value is
+For each permutation replicate $b=1,\ldots,B$, the candidate source is resampled under the selected null construction, a full model is refitted, and its test MSE is compared with the original restricted model:
 
 $$
-\widehat{p} = \frac{1 + \sum_{b=1}^{B}\mathbb{1}\left(S_b^* \ge S_{\text{obs}}\right)}{B + 1}.
+S_b^*=\frac{\text{MSE}_r-\text{MSE}_{f,b}^{*}}{\text{MSE}_r+\varepsilon},
+\qquad \varepsilon=10^{-12}.
 $$
 
-The plus-one correction prevents a zero Monte Carlo *p*-value. Its minimum possible value is $1 / (B + 1)$. Consequently, the permutation count must be chosen to provide adequate *p*-value resolution for the desired significance threshold. The test is one-sided: it assesses whether the observed predictive improvement is unusually large relative to the chosen null distribution.
+The reported one-sided Monte Carlo $p$-value is
+
+$$
+\widehat{p}=\frac{1+\sum_{b=1}^{B}\mathbb{1}(S_b^*\geq S_{\text{obs}})}{B+1}.
+$$
+
+The plus-one correction prevents a zero Monte Carlo $p$-value. Its minimum possible value is $1/(B+1)$. Consequently, the permutation count should be chosen to provide adequate $p$-value resolution for the intended reporting and decision thresholds. For example, 999 permutations provide a minimum $p$-value of $0.001$.
 
 The reported standardized score is
 
 $$
-z_{\text{perm}} = \frac{S_{\text{obs}} - \overline{S^*}}{s_{S^*} + 10^{-12}},
+z_{\text{perm}}=\frac{S_{\text{obs}}-\overline{S^*}}{s_{S^*}+10^{-12}},
 $$
 
-where the implementation uses the permutation distribution's mean and population standard deviation. This is descriptive; the *p*-value is obtained from the empirical permutation distribution, not from a standard-normal reference distribution.
+where $\overline{S^*}$ is the permutation mean and $s_{S^*}$ is the population standard deviation of the permutation distribution. This score is descriptive; the reported $p$-value is obtained empirically from the permutation distribution, not from a normal approximation.
 
 ---
 
@@ -99,87 +109,98 @@ where the implementation uses the permutation distribution's mean and population
 
 When no conditioning variable is supplied, or when `conditional_null="unconditional"` is selected, the source series is block-resampled. The implementation supports:
 
-- **Circular blocks:** blocks of a specified or automatically selected length are drawn from random starting points with wrap-around, concatenated and truncated to the original sample length.
-- **Stationary bootstrap:** indices continue sequentially with probability $1 - 1/L$ and restart at a random location with probability $1/L$, where $L$ is the requested/default mean block length.
+- **Circular blocks:** blocks of a specified or automatically selected length are drawn from random starting points with wrap-around, concatenated, and truncated to the original sample length.
+- **Stationary bootstrap:** indices continue sequentially with probability $1-1/L$ and restart at a random location with probability $1/L$, where $L$ is the requested or default mean block length.
 
-Block resampling aims to retain short-range serial structure better than independent shuffling. It does not guarantee validity for every time series. Inference depends on assumptions about dependence, stationarity or suitable local stability, and the block-length choice.
+Block resampling aims to retain short-range serial structure better than independent shuffling. It does not guarantee validity for every time series. Inference depends on weak dependence, stationarity, suitable block choice, and the absence of structural breaks or other forms of non-exchangeability not represented by the null.
 
 ---
 
 ## 6. Conditional residual null
 
-For $X \to Y \mid Z$, the residual option constructs a conditioning design for each time point:
+For $X\rightarrow Y\mid Z$, the residual option constructs a conditioning design for each time point:
 
 $$
-C_t = \left(Z_t,\; Z_{t-1:t-p},\; Y_{t-1:t-p}\right).
+C_t=(Z_t,Z_{t-1:t-p},Y_{t-1:t-p}).
 $$
 
-A nonlinear regression model $\widehat{h}$ predicts each component of $X_t$ from $C_t$:
+A nonlinear regression model $\widehat h$ predicts each component of $X_t$ from $C_t$:
 
 $$
-\widehat{X}_t = \widehat{h}(C_t), \qquad u_t = X_t - \widehat{X}_t.
+\widehat X_t=\widehat h(C_t),
+\qquad
+u_t=X_t-\widehat X_t.
 $$
 
-The implementation fits a histogram gradient-boosting residualizer separately for each $X$ component. Training predictions are generated with non-shuffled K-fold splits (up to five folds, subject to sample size); a model fitted on the full training segment predicts the test segment. The residuals are block-resampled separately within the training and test segments and recombined with the corresponding fitted values:
+The implementation fits a histogram gradient-boosting residualizer separately for each $X$ component. Training predictions are generated with non-shuffled K-fold splits, up to five folds where the sample permits, so that each row is held out of its own fit. Residuals are then resampled and recombined:
 
 $$
-X_t^* = \widehat{X}_t + u_t^*.
+X_t^*=\widehat X_t+u_t^*.
 $$
 
-This construction attempts to retain the component of $X$ predictable from the observed conditioning design while perturbing its residual component. It is an approximate conditional resampling procedure, not an exact conditional randomization test. In particular, the current K-fold implementation is not strictly forward-chained: a training fold used to predict an earlier validation fold can contain later observations from the training segment. Researchers requiring strict real-time/no-future cross-fitting should not characterize this implementation as forward-only or leakage-free. The residual model, block length, sample size and temporal dependence can all affect calibration.
+This construction seeks to preserve the component of $X$ predictable from the observed conditioning design while perturbing its residual component. It is an approximate conditional resampling procedure, not an exact conditional randomization. The result can depend on the residualizer and the temporal validity of the cross-validation splits. For strict forward-chained inference, use a time-respecting implementation rather than assuming that standard K-fold residualization is fully out-of-sample.
 
-For panel data, residualization is performed within the panel preparation workflow, with entity information handled according to the selected entity-effect specification. The same caveats about approximate conditional resampling apply.
+For panel data, residualization is performed within the panel preparation workflow, with entity information handled according to the selected entity-effect specification.
 
 ---
 
 ## 7. Conditional nearest-neighbour null
 
-With `conditional_null="knn"`, the package constructs a restricted-predictor representation from lagged $Y$ and, when present, lagged $Z$. Predictors are standardized within the relevant training or test segment. For each observation, candidate neighbours are selected subject to a Theiler-style temporal exclusion window; a one-to-one neighbour assignment is then sampled and used to swap the lagged $X$ blocks.
+With `conditional_null="knn"`, the package constructs a restricted-predictor representation from lagged $Y$ and, when present, lagged $Z$. Predictors are standardized within the relevant training or test workflow, and a nearest-neighbour matching step identifies observations with similar restricted histories. Source histories are then exchanged between suitably matched observations to construct the null sample.
 
-This procedure seeks to exchange source histories among observations with similar restricted histories. It is an approximate local permutation, not an exact conditional sampler. Results can be sensitive to $k$, the exclusion window, scaling and the geometry/density of the conditioning space. Training and test neighbour plans are constructed separately.
+This procedure seeks to exchange source histories among observations with similar restricted histories. It is an approximate local permutation rather than an exact conditional sampler. Results can be sensitive to scaling, neighbour count, lag order, and the density and overlap of the conditioning histories.
 
 ---
 
 ## 8. Panel estimands and entity effects
 
-The panel procedure orders observations within entities, forms lagged predictors within each entity, and applies a chronological training/test split to each entity. The `weighting="pooled"` option computes MSE over all held-out observations; `weighting="entity_equal"` averages entity-specific MSEs so each included entity contributes equally:
+The panel procedure orders observations within entities, forms lagged predictors within each entity, and applies a chronological training/test split to each entity. The `weighting="pooled"` option combines squared errors across all entity-test observations:
 
 $$
-\text{MSE}_{\text{entity-equal}} = \frac{1}{J}\sum_{j=1}^{J}\text{MSE}_j.
+\text{MSE}_{\text{pooled}}=
+\frac{\sum_j\sum_{t\in\mathcal T_{j,\text{te}}}(Y_{jt}-\widehat Y_{jt})^2}
+{\sum_j N_{j,\text{te}}}.
 $$
 
-The `entity_effects` option controls the supported entity adjustment (for example, within-entity demeaning or entity indicators). These adjustments do not automatically eliminate time-varying confounding, cross-sectional dependence, common shocks or all forms of unobserved heterogeneity. The analyst must assess whether the panel design and resampling scheme are appropriate for the application.
+The `weighting="entity_equal"` option instead gives each entity equal weight:
+
+$$
+\text{MSE}_{\text{entity-equal}}=
+\frac{1}{J}\sum_{j=1}^{J}\text{MSE}_j.
+$$
+
+The `entity_effects` option controls the supported entity adjustment, such as within-entity demeaning or entity indicators. These adjustments do not automatically eliminate time-varying confounding, simultaneous feedback, measurement error, or other sources of omitted-variable bias.
 
 ---
 
-## 9. Automatic lag selection, scaling and computation
+## 9. Automatic lag selection, scaling, and computation
 
-When `lag="auto"` is requested, candidate lags up to `max_lag` are compared using a validation segment within the training portion; the final holdout is not used for this lag comparison. Feature scaling is fitted on training predictors and then applied to test predictors. For neural models and kernel ridge, the target may also be standardized using training data only and predictions are transformed back before MSE calculation.
+When `lag="auto"` is requested, candidate lags up to `max_lag` are compared using a validation segment inside the training portion. The final holdout remains unused for this lag comparison. Feature scaling is fitted on training data only and applied to validation or test data, preventing direct leakage from those samples into the fitted scaling transformation.
 
-For non-neural learners, `n_jobs_perm` can parallelize permutation fits. Neural `warm_start=True` initializes permutation fits from weights of the observed full model and can use a reduced epoch count. This changes the permutation fitting algorithm and is an acceleration approximation; compare with `warm_start=False` in sensitivity analyses before relying on confirmatory inference.
+For non-neural learners, `n_jobs_perm` can parallelize permutation fits. Neural `warm_start=True` initializes permutation fits from the observed full-model weights and can use a reduced epoch count for the permutation replicates. Warm starts should be reported consistently with the fitted-model and regularization settings.
 
 ---
 
 ## 10. Multiple testing and interpretation
 
-The network routine can apply the Benjamini–Hochberg procedure to the family of ordered-pair *p*-values it computes. The family of hypotheses should be defined before interpreting adjusted *p*-values. Adjustment does not remedy misspecified models or invalid individual permutation tests.
+The network routine can apply the Benjamini-Hochberg procedure to the family of ordered-pair $p$-values it computes. The family of hypotheses should be defined before interpreting adjusted $p$-values. Benjamini-Hochberg control is with respect to false discovery proportion under its stated dependence assumptions, not a claim of proof for any individual edge.
 
-A small permutation *p*-value supports the statement that the observed incremental predictive performance of lagged $X$ is unusual under the selected resampling null and modelling procedure. It does not, by itself, establish a structural causal effect. Omitted variables, measurement error, common drivers, structural breaks, nonstationarity, model misspecification and data-dependent researcher choices remain possible explanations.
+A small permutation $p$-value supports the statement that the observed incremental predictive performance of lagged $X$ is unusual under the selected resampling null and modelling procedure. It does not by itself establish that $X$ causes $Y$, nor does it guarantee invariance to all plausible confounders or regime changes. Negative or null findings may reflect insufficient power, unsuitable lags, poor model specification, weak signal, or invalid resampling assumptions.
 
-For empirical reporting, disclose at least: sample period and transformations; target, source and conditioning variables; lag order and its selection rule; model class and hyperparameters; chronological split; scaling; null type; block length or $k$; number of permutations and random seed; panel weighting/effects if applicable; multiple-testing correction; and sensitivity analyses.
+For empirical reporting, disclose at least: the sample period and transformations; target, source, and conditioning variables; lag order and its selection rule; model class and hyperparameters; chronological training/test split; sample lengths; null type and block or neighbour settings; permutation count and seed; panel weighting and entity effects; multiple-testing procedure; and effect-size quantities.
 
 ---
 
 ## 11. Recommended sensitivity checks
 
 - Compare several plausible block lengths and both supported block-bootstrap schemes.
-- Compare the residual and KNN conditional nulls where substantively appropriate.
-- Compare multiple learner families and report the full model-selection procedure.
+- Compare residual and KNN conditional nulls where substantively appropriate.
+- Compare multiple learner families and report the complete model-selection procedure.
 - Test alternative lag orders and evaluate stability across chronological holdout windows.
 - For neural models, compare warm-start and ordinary permutation refits.
 - For panels, compare pooled and entity-equal weighting and assess sensitivity to entity composition.
-- Where strict time-respecting conditional inference is required, use a validated forward-chained residualization implementation rather than assuming the current K-fold residualizer provides it.
+- Where strict time-respecting conditional inference is required, use a validated forward-chained residualization implementation rather than assuming that the current K-fold residualizer provides it.
 
 ## References and further reading
 
-The package implements predictive model comparison and resampling procedures. Users should cite the relevant methodological literature for Granger predictability, block bootstrap, conditional randomization and transfer entropy according to the specific design used in their study. This file intentionally does not assign a universal theoretical guarantee to the package's approximate conditional nulls.
+The package implements predictive model comparison and resampling procedures. Users should cite the relevant methodological literature for Granger predictability, block bootstrap, conditional randomization, transfer entropy, and Benjamini-Hochberg false-discovery control when reporting substantive conclusions.
