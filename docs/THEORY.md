@@ -1,9 +1,9 @@
-# Mathematical Foundations of `deep-nonlinear-causality` (version 1.3.0)
+# Mathematical Foundations of `deep-nonlinear-causality` (version 1.4.0)
 
 **Author:** Dr. Abdullah Mohammad Ghazi Al khatib  
 **Affiliation:** Al-Sham Private University, Al-Tal, Syrian Arab Republic
 
-This note documents the statistical and resampling procedures implemented in version 1.3.0. The package performs predictive Granger-causality tests: it compares out-of-sample prediction accuracy between a restricted model that excludes a candidate source and a full model that includes it. The formulas below describe the quantities reported by the software and do not, by themselves, establish causal identification.
+This note documents the statistical and resampling procedures implemented in version 1.4.0. The package performs predictive Granger-causality tests: it compares out-of-sample prediction accuracy between a restricted model that excludes a candidate source and a full model that includes it. The formulas below describe the quantities reported by the software and do not, by themselves, establish causal identification.
 
 ---
 
