@@ -7,21 +7,27 @@
 
 A Python framework for nonlinear, predictive Granger-causality testing in time-series and panel data. It compares restricted and full forecasting models, evaluates the incremental predictive contribution of lagged `X`, and obtains a one-sided permutation *p*-value.
 
+## Scientific scope and intended use
+
+The framework accepts numeric time-ordered observations and long-format panel data. It is designed to be adaptable across quantitative research areas, including economics, finance, public health, neuroscience, ecology, climate science, engineering, energy systems, and other fields where temporal or longitudinal measurements are meaningful. The software does not supply domain-specific causal identification: users remain responsible for measurement validity, temporal ordering, sampling design, confounder selection, missing-data treatment, and the scientific assumptions behind each null model.
+
+The core target is univariate; candidate source X and conditioning variables Z may be multivariate. Ordinary unordered cross-sectional data, spatial dependence, survival outcomes, irregular event processes, and causal effects under interventions require additional methods and should not be treated as automatically supported.
+
 **Author:** Dr. Abdullah Mohammad Ghazi Al khatib  
 **Department:** Department of Banking and Financial Institutions, Faculty of Administrative Sciences  
 **Affiliation:** Al-Sham Private University, Al-Tal, Syrian Arab Republic  
 **Academic email:** abduall.kh.foas@aspu.edu.sy  
 **ORCID:** 0000-0002-1352-2348  
-**Version:** 1.3.0
+**Version:** 1.4.0
 
 ## What the package does
 - **Restricted/full model comparison:** the restricted model uses lags of `Y` (and lags of `Z`, when supplied); the full model additionally uses lags of `X`.
 - **Nonlinear learners:** random forest, extra trees, gradient boosting, histogram gradient boosting, kernel ridge, optional XGBoost and LightGBM, and optional neural models (MLP, residual MLP, LSTM, GRU, CNN and CNN-LSTM).
-- **Permutation inference:** circular or stationary block resampling for the unconditional null; optional residual-based or nearest-neighbour conditional resampling when `Z` is supplied.
+- **Permutation inference:** circular or stationary block resampling for the unconditional null; optional residual-based or nearest-neighbour conditional resampling when `Z` is supplied. The conditional schemes are approximate resampling procedures, not exact conditional randomization tests.
 - **Panel support:** entity-specific chronological splits, optional entity effects, pooled or entity-equal test-error weighting.
-- **Diagnostics and plots:** effect-size fields, null distribution, bidirectional tests, network tests with Benjamini–Hochberg adjusted *p*-values, and plotting helpers.
+- **Diagnostics and plots:** effect-size fields, null distribution, bidirectional tests, network tests with Benjamini–Hochberg adjusted *p*-values, and plotting helpers. Network searches support a `max_pairs` guard to prevent accidental quadratic workloads.
 
-The method is a predictive Granger-causality procedure. It does not by itself establish structural, intervention-based, or economic causality.
+The method is a predictive Granger-causality procedure. It does not by itself establish structural, intervention-based, or domain-specific causality.
 
 ## Installation
 Core dependencies:
@@ -174,11 +180,11 @@ Common `model_type` values:
 Important arguments include:
 - `lag`: positive integer or `"auto"`. Automatic lag selection is based on a validation segment within the training portion.
 - `test_size`: final chronological holdout fraction.
-- `n_permutations`: number of null replicates; larger values improve *p*-value resolution at greater computational cost.
+- `n_permutations`: number of null replicates; larger values improve *p*-value resolution at greater computational cost. The call fails early when the minimum attainable plus-one p-value, 1 / (B + 1), cannot be below the requested `alpha`.
 - `block_size`: block length; if omitted, a data-length- and lag-dependent default is used.
 - `bootstrap_type`: `"circular"` or `"stationary"`.
 - `conditional_null`: `"residual"`, `"knn"`, or `"unconditional"` when `Z` is present.
-- `n_jobs_perm`: parallel permutation workers for non-neural models; `-1` requests all available workers.
+- `n_jobs_perm`: parallel permutation workers for non-neural models; `-1` requests all available workers. Per-permutation random streams are derived from `random_state`, and estimator inner threading is fixed during permutation refits so serial and parallel paths use the same resampling streams.
 - `warm_start`: optional neural-model weight initialization for permutation fits. This is a computational approximation and should be disclosed and sensitivity-checked in research applications.
 - `kr_alpha`: regularization parameter for kernel ridge (distinct from the test significance level `alpha`).
 
@@ -215,8 +221,28 @@ Other plotting helpers are `plot_causality_network`, `plot_bidirectional_compari
 ## Mathematical details
 See [`docs/THEORY.md`](docs/THEORY.md) for the implemented statistics, permutation construction, conditional-null algorithms, and interpretation boundaries.
 
-## Reproducibility
-Set `random_state` on the test class and record the package version, Python and dependency versions, model arguments, split settings, permutation count, block size, and hardware/software environment. Exact reproducibility of neural-network runs can depend on TensorFlow, hardware and deterministic-kernel settings.
+## Reproducibility and numerical safeguards
+
+Set `random_state` on the test class and record the package version, Python and dependency versions, model arguments, split settings, permutation count, block size, and hardware/software environment. `random_state=None` intentionally creates a fresh seed and is not repeatable. For fixed integer seeds, permutation RNG streams are generated independently by permutation index, so changing `n_jobs_perm` does not change the resampling draws. Exact reproducibility of neural-network runs can still depend on TensorFlow, hardware and deterministic-kernel settings.
+
+Input arrays are converted to float64 by default; the low-level `to_2d_array` utility accepts an explicit floating dtype where memory/performance trade-offs are required. Constant target series and constant candidate-source columns are rejected because the predictive comparison is degenerate. Unknown estimator keyword arguments are rejected before model fitting.
+
+
+
+## Development and verification
+
+Install development tools with:
+
+```bash
+pip install -e ".[dev]"
+python -m compileall -q deepcausality tests
+ruff check deepcausality tests --select E9,F63,F7,F82
+pytest --cov=deepcausality --cov-report=term-missing
+python -m build
+twine check dist/*
+```
+
+Continuous integration runs the core tests on Python 3.10–3.13 and separately exercises optional XGBoost, LightGBM, and TensorFlow CPU backends. Passing software tests verifies implementation behavior on the tested environments; it does not prove that a chosen causal design is valid for a particular scientific application.
 
 ## License
 MIT. See [`LICENSE`](LICENSE).
