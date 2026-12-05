@@ -128,7 +128,7 @@ $$
 u_t = X_t - \hat{X}_t.
 $$
 
-The implementation fits a histogram gradient-boosting residualizer separately for each $X$ component. Training predictions are generated with non-shuffled K-fold splits, up to five folds where the sample permits, so that each row is held out of its own fit. Residuals are then resampled and recombined:
+The implementation fits a histogram gradient-boosting residualizer separately for each $X$ component. Training predictions are generated with non-shuffled K-fold splits, up to five folds where the sample permits, so each row is excluded from the particular fold model used to predict it. This is cross-fitting, but it is not strictly forward-chained: a model predicting an earlier validation block may be trained on later observations from the training segment. Researchers requiring strict real-time/no-future validation should use a forward-chained residualizer rather than describing the current folds as fully time-respecting. A model fitted on the full training segment predicts the final test segment. Residuals are then resampled and recombined:
 
 $$
 X_t^* = \hat{X}_t + u_t^*.
@@ -186,7 +186,17 @@ For empirical reporting, disclose at least: the sample period and transformation
 
 ---
 
-## 11. Recommended sensitivity checks
+## 11. Reproducibility, input validation, and computational controls
+
+For a fixed non-negative integer random seed, one independent NumPy random stream is derived for each permutation index. Serial and joblib-parallel execution use the same permutation-indexed streams. During permutation refits, estimator-level threading is fixed to one worker to avoid nested parallel oversubscription and to keep the algorithm consistent across execution modes. With random_state=None, a fresh seed is generated and repeated calls are not expected to match.
+
+The input conversion helper uses float64 by default to avoid silent precision loss; callers can explicitly request another floating dtype when appropriate. The main test entry points reject constant target series and constant candidate-source columns. They also validate model-specific keyword arguments before fitting. The requested alpha is checked against the smallest plus-one Monte Carlo p-value, 1/(B+1); a test call is rejected when that p-value cannot fall below alpha.
+
+Network discovery evaluates ordered variable pairs and therefore grows quadratically with the number of variables. The optional max_pairs argument provides a guardrail: requests exceeding it are rejected before pairwise model fitting. Choose a scientifically justified variable set before increasing this limit.
+
+These checks reduce avoidable errors but do not validate the scientific assumptions of a particular dataset. Users should still inspect missingness, measurement scales, sampling frequency, common shocks, temporal aggregation, structural breaks, cross-sectional dependence, and the plausibility of the conditioning set.
+
+## 12. Recommended sensitivity checks
 
 - Compare several plausible block lengths and both supported block-bootstrap schemes.
 - Compare residual and KNN conditional nulls where substantively appropriate.

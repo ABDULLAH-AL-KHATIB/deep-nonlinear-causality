@@ -31,7 +31,7 @@ from .plotting import (
     plot_panel_comparison,
 )
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"
 __author__ = "Dr. Abdullah Mohammad Ghazi Al khatib"
 __department__ = "Department of Banking and Financial Institutions"
 __faculty__ = "Faculty of Administrative Sciences"
