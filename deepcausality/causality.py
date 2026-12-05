@@ -131,6 +131,8 @@ def _resolve_conditional_null(z_present, conditional_null):
         return "unconditional"
     if conditional_null is None:
         return "residual"
+    if not isinstance(conditional_null, str):
+        raise ValueError("conditional_null must be 'residual', 'knn', or 'unconditional'.")
     mode = conditional_null.lower()
     if mode not in ("residual", "knn", "unconditional"):
         raise ValueError("conditional_null must be 'residual', 'knn', or 'unconditional'")
@@ -194,9 +196,6 @@ class CausalityTest:
         is_dl, is_seq = model_key in DL_MODELS, model_key in SEQ_MODELS
         scale_y = scale and (is_dl or model_key == "kernel_ridge")
         cond_mode = _resolve_conditional_null(z is not None, conditional_null)
-        if (1.0 / (n_permutations + 1.0)) >= alpha:
-            warnings.warn(f"n_permutations={n_permutations} cannot yield p_value < alpha={alpha}.", UserWarning)
-
         model_kwargs = dict(kwargs)
         base_seed = model_kwargs.pop("random_state", self.random_state)
         if base_seed is None:
@@ -207,6 +206,12 @@ class CausalityTest:
         validate_model_kwargs(model_key, model_kwargs)
         if warm_start and not is_dl:
             raise ValueError("warm_start is available only for TensorFlow neural models.")
+        if warm_start_epochs is not None and (
+            isinstance(warm_start_epochs, bool)
+            or not isinstance(warm_start_epochs, (int, np.integer))
+            or warm_start_epochs < 1
+        ):
+            raise ValueError("warm_start_epochs must be a positive integer or None.")
         clean_backend(clear_tf=is_dl)
 
         y_arr, x_arr = to_2d_array(y, "y"), to_2d_array(x, "x")
@@ -363,9 +368,6 @@ class PanelCausalityTest:
         is_dl, is_seq = model_key in DL_MODELS, model_key in SEQ_MODELS
         scale_y = scale and (is_dl or model_key == "kernel_ridge")
         cond_mode = _resolve_conditional_null(z is not None, conditional_null)
-        if (1.0 / (n_permutations + 1.0)) >= alpha:
-            warnings.warn(f"n_permutations={n_permutations} cannot yield p_value < alpha={alpha}.", UserWarning)
-
         model_kwargs = dict(kwargs)
         base_seed = model_kwargs.pop("random_state", self.random_state)
         if base_seed is None:
@@ -376,6 +378,12 @@ class PanelCausalityTest:
         validate_model_kwargs(model_key, model_kwargs)
         if warm_start and not is_dl:
             raise ValueError("warm_start is available only for TensorFlow neural models.")
+        if warm_start_epochs is not None and (
+            isinstance(warm_start_epochs, bool)
+            or not isinstance(warm_start_epochs, (int, np.integer))
+            or warm_start_epochs < 1
+        ):
+            raise ValueError("warm_start_epochs must be a positive integer or None.")
         y_check, x_check = to_2d_array(y, "y"), to_2d_array(x, "x")
         if len(y_check) != len(x_check) or (z is not None and len(to_2d_array(z, "z")) != len(y_check)):
             raise ValueError("y, x, and z must have the same number of observations.")
