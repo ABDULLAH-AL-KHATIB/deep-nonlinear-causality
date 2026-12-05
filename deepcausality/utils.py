@@ -6,12 +6,20 @@ from sklearn.neighbors import NearestNeighbors
 from sklearn.preprocessing import StandardScaler
 
 
-def to_2d_array(arr, name="variable"):
+def to_2d_array(arr, name="variable", dtype=np.float64):
+    """Convert one- or two-dimensional numeric data to a finite floating array.
+
+    Float64 is the default to avoid silently discarding precision. Set dtype
+    explicitly when memory constraints justify lower precision.
+    """
     if arr is None:
         return None
     if isinstance(arr, (pd.Series, pd.DataFrame)):
         arr = arr.to_numpy()
-    arr = np.asarray(arr, dtype=np.float32)
+    dtype = np.dtype(dtype)
+    if not np.issubdtype(dtype, np.floating):
+        raise TypeError("dtype must be a floating-point NumPy dtype.")
+    arr = np.asarray(arr, dtype=dtype)
     if arr.size == 0:
         raise ValueError(f"{name} cannot be empty.")
     if arr.ndim == 1:
@@ -35,34 +43,50 @@ def default_block_size(n, lag=1):
     return min(bs, max(2, n // 2))
 
 
+def _stationary_indices(rng, n, mean_block_length):
+    """Generate stationary-bootstrap indices using vectorized block assembly."""
+    if n < 1:
+        return np.empty(0, dtype=np.int64)
+    jump_probability = 1.0 / float(mean_block_length)
+    starts_at = np.flatnonzero(rng.random(max(n - 1, 0)) < jump_probability) + 1
+    boundaries = np.concatenate(([0], starts_at, [n]))
+    lengths = np.diff(boundaries)
+    starts = rng.integers(0, n, size=len(lengths))
+    chunks = [
+        (start + np.arange(length, dtype=np.int64)) % n
+        for start, length in zip(starts, lengths)
+    ]
+    return np.concatenate(chunks)
+
+
 def block_permutation(arr, block_size=None, rng=None, lag=1, bootstrap_type="circular"):
+    """Resample rows using circular-block or stationary-bootstrap indices."""
     if rng is None:
         rng = np.random.default_rng()
+    arr = np.asarray(arr)
+    if arr.ndim == 0:
+        raise ValueError("arr must have at least one dimension.")
     n = arr.shape[0]
+    if n == 0:
+        raise ValueError("Cannot resample an empty array.")
     if block_size is None:
         block_size = default_block_size(n, lag=lag)
-    if block_size <= 1 or n <= 2:
-        return rng.permutation(arr)
+    if isinstance(block_size, bool) or int(block_size) != block_size or int(block_size) < 1:
+        raise ValueError("block_size must be a positive integer.")
     block_size = min(int(block_size), n)
-    btype = bootstrap_type.lower()
+    btype = str(bootstrap_type).lower()
+    if btype not in {"circular", "stationary"}:
+        raise ValueError("bootstrap_type must be 'circular' or 'stationary'")
+    if block_size <= 1 or n <= 2:
+        return arr[rng.permutation(n)]
     if btype == "circular":
         n_blocks = int(np.ceil(n / block_size))
         starts = rng.integers(0, n, size=n_blocks)
-        resampled = np.empty(n_blocks * block_size, dtype=np.int64)
         offsets = np.arange(block_size, dtype=np.int64)
-        for i, s in enumerate(starts):
-            resampled[i * block_size : (i + 1) * block_size] = (s + offsets) % n
-        return arr[resampled[:n]]
-    elif btype == "stationary":
-        p_jump = 1.0 / float(block_size)
-        idx = np.empty(n, dtype=np.int64)
-        idx[0] = rng.integers(0, n)
-        u = rng.random(n)
-        jumps = rng.integers(0, n, size=n)
-        for t in range(1, n):
-            idx[t] = jumps[t] if u[t] < p_jump else (idx[t - 1] + 1) % n
-        return arr[idx]
-    raise ValueError("bootstrap_type must be 'circular' or 'stationary'")
+        indices = ((starts[:, None] + offsets[None, :]) % n).ravel()[:n]
+    else:
+        indices = _stationary_indices(rng, n, block_size)
+    return arr[indices]
 
 
 def benjamini_hochberg(p_values):
@@ -87,7 +111,7 @@ def _build_conditioning_design(y_2d, z_2d, lag):
     for t in range(n):
         tp = t + lag
         rows.append(np.concatenate([z_pad[tp], z_pad[tp - lag : tp].flatten(), y_pad[tp - lag : tp].flatten()]))
-    return np.asarray(rows, dtype=np.float32)
+    return np.asarray(rows, dtype=np.float64)
 
 
 def _make_residualizer(seed=42):
@@ -127,7 +151,14 @@ def sample_residual_conditional_x(resid_info, block_size=None, rng=None, lag=1, 
 
 
 def build_knn_plan(W, k=7, theiler=1):
+    W = np.asarray(W, dtype=np.float64)
     m = len(W)
+    if m < 2:
+        raise ValueError("KNN conditional resampling needs at least two observations.")
+    if isinstance(k, bool) or int(k) != k or int(k) < 1:
+        raise ValueError("knn_k must be a positive integer.")
+    if isinstance(theiler, bool) or int(theiler) != theiler or int(theiler) < 0:
+        raise ValueError("theiler must be a non-negative integer.")
     W_flat = StandardScaler().fit_transform(W.reshape(m, -1))
     n_nb = min(m, int(k) + 2 * int(theiler) + 2)
     _, idx = NearestNeighbors(n_neighbors=n_nb, metric="euclidean").fit(W_flat).kneighbors(W_flat)
@@ -166,8 +197,8 @@ def apply_knn_x_swap(X_f, perm_idx, lag, d_x, sequential=False):
 
 
 def prepare_data(y, x, lag=1, z=None):
-    if lag < 1:
-        raise ValueError(f"lag must be >= 1. Received {lag}")
+    if isinstance(lag, bool) or not isinstance(lag, (int, np.integer)) or lag < 1:
+        raise ValueError(f"lag must be a positive integer. Received {lag!r}")
     y_2d, x_2d = to_2d_array(y, "y"), to_2d_array(x, "x")
     validate_target_1d(y_2d)
     z_2d = to_2d_array(z, "z") if z is not None else None
@@ -191,8 +222,8 @@ def prepare_data(y, x, lag=1, z=None):
 
 
 def prepare_sequential_data(y, x, lag=1, z=None):
-    if lag < 1:
-        raise ValueError(f"lag must be >= 1. Received {lag}")
+    if isinstance(lag, bool) or not isinstance(lag, (int, np.integer)) or lag < 1:
+        raise ValueError(f"lag must be a positive integer. Received {lag!r}")
     y_2d, x_2d = to_2d_array(y, "y"), to_2d_array(x, "x")
     validate_target_1d(y_2d)
     z_2d = to_2d_array(z, "z") if z is not None else None
@@ -216,10 +247,12 @@ def prepare_sequential_data(y, x, lag=1, z=None):
 
 
 def split_panel_entities(y, x, entity_id, time=None, lag=2, z=None, test_size=0.2, entity_effects="demean"):
-    if lag < 1:
-        raise ValueError(f"lag must be >= 1. Received {lag}")
+    if isinstance(lag, bool) or not isinstance(lag, (int, np.integer)) or lag < 1:
+        raise ValueError(f"lag must be a positive integer. Received {lag!r}")
     if entity_effects not in ("demean", "dummies", "none"):
         raise ValueError("entity_effects must be 'demean', 'dummies', or 'none'")
+    if not np.isfinite(test_size) or not 0.0 < float(test_size) < 1.0:
+        raise ValueError("test_size must be strictly between 0 and 1.")
     y_2d, x_2d = to_2d_array(y, "y"), to_2d_array(x, "x")
     validate_target_1d(y_2d)
     z_2d = to_2d_array(z, "z") if z is not None else None
@@ -241,7 +274,12 @@ def split_panel_entities(y, x, entity_id, time=None, lag=2, z=None, test_size=0.
     for e_idx, eid in enumerate(unique_entities):
         idx = np.where(ent_arr == eid)[0]
         if time_arr is not None:
-            idx = idx[np.argsort(time_arr[idx], kind="mergesort")]
+            entity_times = time_arr[idx]
+            if pd.isna(entity_times).any():
+                raise ValueError(f"time contains missing values for entity {eid!r}.")
+            if pd.Index(entity_times).has_duplicates:
+                raise ValueError(f"time values must be unique within entity {eid!r}.")
+            idx = idx[np.argsort(entity_times, kind="mergesort")]
         y_e, x_e = y_2d[idx].copy(), x_2d[idx].copy()
         z_e = z_2d[idx].copy() if z_2d is not None else None
         t_e = len(y_e)
