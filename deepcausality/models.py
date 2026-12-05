@@ -55,24 +55,26 @@ def _set_tf_seed(seed):
 def create_model(model_type, input_shape, **kwargs):
     model_type = model_type.lower()
     seed = kwargs.get("random_state", 42)
+    n_jobs = 1 if kwargs.get("_inner_single_thread", False) else kwargs.get("n_jobs", -1)
+
     if model_type == "random_forest":
-        return RandomForestRegressor(n_estimators=kwargs.get("n_estimators", 100), max_depth=kwargs.get("max_depth", None), n_jobs=kwargs.get("n_jobs", -1), random_state=seed)
+        return RandomForestRegressor(n_estimators=kwargs.get("n_estimators", 100), max_depth=kwargs.get("max_depth", None), n_jobs=n_jobs, random_state=seed)
     elif model_type == "extra_trees":
-        return ExtraTreesRegressor(n_estimators=kwargs.get("n_estimators", 100), max_depth=kwargs.get("max_depth", None), n_jobs=kwargs.get("n_jobs", -1), random_state=seed)
+        return ExtraTreesRegressor(n_estimators=kwargs.get("n_estimators", 100), max_depth=kwargs.get("max_depth", None), n_jobs=n_jobs, random_state=seed)
     elif model_type == "gradient_boosting":
         return GradientBoostingRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", 3), random_state=seed)
     elif model_type == "hist_gradient_boosting":
         return HistGradientBoostingRegressor(max_iter=kwargs.get("max_iter", kwargs.get("n_estimators", 100)), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", None), l2_regularization=kwargs.get("l2_regularization", 0.1), random_state=seed)
     elif model_type == "kernel_ridge":
-        return KernelRidge(kernel=kwargs.get("kernel", "rbf"), alpha=kwargs.get("alpha", 1.0), gamma=kwargs.get("gamma", None))
+        return KernelRidge(kernel=kwargs.get("kernel", "rbf"), alpha=kwargs.get("kr_alpha", 1.0), gamma=kwargs.get("gamma", None))
     elif model_type == "xgboost":
         if not XGB_AVAILABLE:
             raise ImportError("Run: pip install xgboost")
-        return XGBRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", 4), verbosity=0, random_state=seed, n_jobs=kwargs.get("n_jobs", -1))
+        return XGBRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", 4), verbosity=0, random_state=seed, n_jobs=n_jobs)
     elif model_type == "lightgbm":
         if not LGBM_AVAILABLE:
             raise ImportError("Run: pip install lightgbm")
-        return LGBMRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", -1), random_state=seed, n_jobs=kwargs.get("n_jobs", -1), verbose=-1)
+        return LGBMRegressor(n_estimators=kwargs.get("n_estimators", 100), learning_rate=kwargs.get("learning_rate", 0.05), max_depth=kwargs.get("max_depth", -1), random_state=seed, n_jobs=n_jobs, verbose=-1)
     elif model_type in DL_MODELS:
         if not TF_AVAILABLE:
             raise ImportError("Run: pip install tensorflow")
@@ -139,7 +141,7 @@ def fit_model(model, X_train, y_train, model_type, **kwargs):
     if model_type not in DL_MODELS:
         model.fit(X_train, y_train)
         return
-    epochs = kwargs.get("epochs", 30)
+    epochs = kwargs.get("_override_epochs", kwargs.get("epochs", 30))
     batch_size = kwargs.get("batch_size", 32)
     early_stopping = kwargs.get("early_stopping", True)
     val_split = kwargs.get("validation_split", 0.15)

@@ -24,8 +24,14 @@ from .utils import (
     build_panel_matrices,
     benjamini_hochberg,
 )
+from .plotting import (
+    plot_causality_result,
+    plot_causality_network,
+    plot_bidirectional_comparison,
+    plot_panel_comparison,
+)
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __author__ = "Dr. Abdullah Mohammad Ghazi Al khatib"
 __department__ = "Department of Banking and Financial Institutions"
 __faculty__ = "Faculty of Administrative Sciences"
@@ -46,4 +52,8 @@ __all__ = [
     "split_panel_entities",
     "build_panel_matrices",
     "benjamini_hochberg",
+    "plot_causality_result",
+    "plot_causality_network",
+    "plot_bidirectional_comparison",
+    "plot_panel_comparison",
 ]

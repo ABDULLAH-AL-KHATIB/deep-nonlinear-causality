@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use this software in academic work, please cite it as below."
-title: "deep-nonlinear-causality: Calibrated Multivariate and Panel Nonlinear Granger Causality Detection with Deep Learning and Machine Learning"
-version: 1.2.0
-date-released: 2026-12-04
+title: "deep-nonlinear-causality: Calibrated Multivariate and Panel Nonlinear Granger Causality Detection"
+version: 1.3.0
+date-released: 2026-12-05
 authors:
   - family-names: "Al khatib"
     given-names: "Abdullah Mohammad Ghazi"
@@ -10,12 +10,4 @@ authors:
     affiliation: "Department of Banking and Financial Institutions, Faculty of Administrative Sciences, Al-Sham Private University, Al-Tal, Syrian Arab Republic"
     email: "abduall.kh.foas@aspu.edu.sy"
 repository-code: "https://github.com/ABDULLAH-AL-KHATIB/deep-nonlinear-causality"
-keywords:
-  - "causality"
-  - "granger-causality"
-  - "panel-data"
-  - "conditional-independence"
-  - "deep-learning"
-  - "machine-learning"
-  - "econometrics"
 license: "MIT"

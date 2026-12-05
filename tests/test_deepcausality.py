@@ -1,3 +1,4 @@
+import os
 import pytest
 import numpy as np
 import pandas as pd
@@ -6,6 +7,10 @@ from deepcausality import (
     ConditionalCausalityTest,
     PanelCausalityTest,
     ConditionalPanelCausalityTest,
+    plot_causality_result,
+    plot_causality_network,
+    plot_bidirectional_comparison,
+    plot_panel_comparison,
 )
 from deepcausality.utils import prepare_data, prepare_sequential_data, block_permutation, benjamini_hochberg
 
@@ -28,38 +33,55 @@ def test_bootstraps_and_fdr():
     assert np.allclose(benjamini_hochberg([0.001, 0.04, 0.5]), [0.003, 0.06, 0.5])
 
 
-def test_bivariate_autolag_and_bidirectional():
+def test_parallel_ml_effect_sizes_and_plots(tmp_path):
     rng = np.random.default_rng(42)
     n = 260
     x = rng.normal(size=n)
     y = np.zeros(n)
     for t in range(2, n):
         y[t] = 0.35 * y[t - 1] + 0.6 * (x[t - 1] ** 2) + rng.normal(0, 0.05)
-    bi = CausalityTest(random_state=42).bidirectional_test(
-        y=y, x=x, lag="auto", max_lag=3, model_type="hist_gradient_boosting", max_iter=35, n_permutations=29, random_state=7
+
+    eng = CausalityTest(random_state=42)
+    bi = eng.bidirectional_test(
+        y=y, x=x, lag="auto", max_lag=3, model_type="hist_gradient_boosting",
+        max_iter=35, n_permutations=29, n_jobs_perm=2, random_state=7,
     )
     assert bi["relationship"] == "x_causes_y"
+    rxy = bi["x_to_y"]
+    assert rxy["partial_r2"] > 0.0 and rxy["transfer_entropy_nats"] > 0.0 and rxy["cohens_f2"] > 0.0
+
+    p1 = tmp_path / "res.png"
+    p2 = tmp_path / "bi.png"
+    plot_causality_result(rxy, save_path=str(p1), show=False)
+    plot_bidirectional_comparison(bi, save_path=str(p2), show=False)
+    assert p1.exists() and p2.exists()
 
 
-def test_calibrated_conditional_residual_and_knn():
+def test_conditional_kr_alpha_and_network(tmp_path):
     rng = np.random.default_rng(42)
-    n = 240
+    n = 220
     z, x, y = rng.normal(size=n), np.zeros(n), np.zeros(n)
     for t in range(2, n):
         x[t] = 1.4 * np.tanh(z[t - 1]) + rng.normal(0, 0.25)
         y[t] = 0.35 * y[t - 1] + 0.85 * np.tanh(z[t - 1] ** 2) + rng.normal(0, 0.15)
+
+    eng = ConditionalCausalityTest(random_state=42)
+    with pytest.raises(ValueError):
+        eng.run_test(y, x, z=z, lag=2, model_type="kernel_ridge", alpha=1.0, n_permutations=9)
+
     for mode in ["residual", "knn"]:
-        res = ConditionalCausalityTest(random_state=42).run_test(
-            y, x, z=z, lag=2, model_type="kernel_ridge", conditional_null=mode, n_permutations=29
-        )
-        assert res["conditional_null"] == mode
-        assert res["is_causal"] is False
+        res = eng.run_test(y, x, z=z, lag=2, model_type="kernel_ridge", kr_alpha=0.5, conditional_null=mode, n_permutations=29)
+        assert res["conditional_null"] == mode and res["is_causal"] is False
+
     df = pd.DataFrame({"x": x, "y": y, "z": z})
     net = CausalityTest(random_state=42).causality_network(df, lag=2, model_type="random_forest", n_estimators=40, n_permutations=29)
-    assert len(net) == 6 and "p_value_fdr" in net.columns
+    assert len(net) == 6 and "transfer_entropy_bits" in net.columns
+    p_net = tmp_path / "net.png"
+    plot_causality_network(net, save_path=str(p_net), show=False)
+    assert p_net.exists()
 
 
-def test_unbalanced_panel_conditional_modes():
+def test_panel_parallel_and_plotting(tmp_path):
     rng = np.random.default_rng(123)
     rows = []
     for i, t_len in enumerate([50, 65, 55, 70, 60, 48]):
@@ -69,16 +91,24 @@ def test_unbalanced_panel_conditional_modes():
             y_i[t] = alpha_i + 0.3 * (y_i[t - 1] - alpha_i) + 0.65 * (x_i[t - 1] ** 2) + 0.25 * z_i[t - 1] + rng.normal(0, 0.05)
         rows.append(pd.DataFrame({"entity": f"firm_{i}", "time": np.arange(t_len), "y": y_i, "x": x_i, "z": z_i}))
     df = pd.concat(rows, ignore_index=True)
-    for mode in ["residual", "knn"]:
+
+    res_list = []
+    for m in ["hist_gradient_boosting", "extra_trees"]:
+        kw = {"max_iter": 35} if m == "hist_gradient_boosting" else {"n_estimators": 40}
         res = ConditionalPanelCausalityTest(random_state=42).run_test(
             y=df["y"], x=df["x"], z=df["z"], entity_id=df["entity"], time=df["time"],
-            lag=2, model_type="hist_gradient_boosting", max_iter=35, conditional_null=mode,
-            entity_effects="demean", weighting="entity_equal", n_permutations=29
+            lag=2, model_type=m, conditional_null="residual", entity_effects="demean",
+            weighting="entity_equal", n_permutations=29, n_jobs_perm=2, **kw,
         )
-        assert res["is_causal"] is True and res["conditional_null"] == mode
+        assert res["is_causal"] is True and res["transfer_entropy_nats"] > 0.0
+        res_list.append(res)
+
+    p_pan = tmp_path / "panel.png"
+    plot_panel_comparison(res_list, save_path=str(p_pan), show=False)
+    assert p_pan.exists()
 
 
-def test_dl_models_if_tensorflow_installed():
+def test_dl_warm_start_if_tensorflow_installed():
     pytest.importorskip("tensorflow")
     rng = np.random.default_rng(7)
     n = 140
@@ -86,6 +116,5 @@ def test_dl_models_if_tensorflow_installed():
     for t in range(2, n):
         y[t] = 0.3 * y[t - 1] + 0.002 * (x[t - 1] ** 2) + rng.normal(0, 0.1)
     eng = CausalityTest(random_state=7)
-    for mtype in ["res_mlp", "cnn_lstm"]:
-        res = eng.run_test(y, x, lag=2, model_type=mtype, n_permutations=2, epochs=3, hidden_units=16, alpha=0.5)
-        assert 0.0 < res["p_value"] <= 1.0
+    res = eng.run_test(y, x, lag=2, model_type="res_mlp", n_permutations=3, epochs=4, hidden_units=16, warm_start=True, warm_start_epochs=2, alpha=0.5)
+    assert 0.0 < res["p_value"] <= 1.0

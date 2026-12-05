@@ -25,7 +25,7 @@ def to_2d_array(arr, name="variable"):
 
 def validate_target_1d(y_2d):
     if y_2d.shape[1] != 1:
-        raise ValueError(f"Target variable y must be 1D or (n, 1). Received {y_2d.shape}.")
+        raise ValueError(f"Target y must be 1D or (n, 1). Received {y_2d.shape}.")
 
 
 def default_block_size(n, lag=1):
@@ -43,7 +43,6 @@ def block_permutation(arr, block_size=None, rng=None, lag=1, bootstrap_type="cir
         block_size = default_block_size(n, lag=lag)
     if block_size <= 1 or n <= 2:
         return rng.permutation(arr)
-
     block_size = min(int(block_size), n)
     btype = bootstrap_type.lower()
     if btype == "circular":
@@ -74,11 +73,10 @@ def benjamini_hochberg(p_values):
     order = np.argsort(p)
     ranked = p[order]
     q = ranked * m / np.arange(1, m + 1, dtype=np.float64)
-    q = np.minimum.accumulate(q[::-1])[::-1]
-    q = np.clip(q, 0.0, 1.0)
-    adjusted = np.empty_like(q)
-    adjusted[order] = q
-    return adjusted
+    q = np.clip(np.minimum.accumulate(q[::-1])[::-1], 0.0, 1.0)
+    adj = np.empty_like(q)
+    adj[order] = q
+    return adj
 
 
 def _build_conditioning_design(y_2d, z_2d, lag):
@@ -103,15 +101,12 @@ def fit_conditional_residualizer(y_2d, x_2d, z_2d, lag, raw_split, seed=42):
     C_tr, C_te = C[:raw_split], C[raw_split:]
     x_tr, x_te = x_2d[:raw_split], x_2d[raw_split:]
     d_x = x_2d.shape[1]
-
     x_hat_tr = np.zeros_like(x_tr, dtype=np.float32)
     x_hat_te = np.zeros_like(x_te, dtype=np.float32)
     n_splits = min(5, max(2, raw_split // 8))
-
     for j in range(d_x):
         if raw_split >= 16 and n_splits >= 2:
-            kf = KFold(n_splits=n_splits, shuffle=False)
-            for tr_i, val_i in kf.split(C_tr):
+            for tr_i, val_i in KFold(n_splits=n_splits, shuffle=False).split(C_tr):
                 m_cv = _make_residualizer(seed=seed + j)
                 m_cv.fit(C_tr[tr_i], x_tr[tr_i, j])
                 x_hat_tr[val_i, j] = m_cv.predict(C_tr[val_i]).astype(np.float32)
@@ -119,17 +114,10 @@ def fit_conditional_residualizer(y_2d, x_2d, z_2d, lag, raw_split, seed=42):
             m_cv = _make_residualizer(seed=seed + j)
             m_cv.fit(C_tr, x_tr[:, j])
             x_hat_tr[:, j] = m_cv.predict(C_tr).astype(np.float32)
-
         m_full = _make_residualizer(seed=seed + j)
         m_full.fit(C_tr, x_tr[:, j])
         x_hat_te[:, j] = m_full.predict(C_te).astype(np.float32)
-
-    return {
-        "x_hat_tr": x_hat_tr,
-        "u_tr": x_tr - x_hat_tr,
-        "x_hat_te": x_hat_te,
-        "u_te": x_te - x_hat_te,
-    }
+    return {"x_hat_tr": x_hat_tr, "u_tr": x_tr - x_hat_tr, "x_hat_te": x_hat_te, "u_te": x_te - x_hat_te}
 
 
 def sample_residual_conditional_x(resid_info, block_size=None, rng=None, lag=1, bootstrap_type="circular"):
@@ -142,15 +130,12 @@ def build_knn_plan(W, k=7, theiler=1):
     m = len(W)
     W_flat = StandardScaler().fit_transform(W.reshape(m, -1))
     n_nb = min(m, int(k) + 2 * int(theiler) + 2)
-    nn = NearestNeighbors(n_neighbors=n_nb, metric="euclidean").fit(W_flat)
-    _, idx = nn.kneighbors(W_flat)
+    _, idx = NearestNeighbors(n_neighbors=n_nb, metric="euclidean").fit(W_flat).kneighbors(W_flat)
     nbrs = []
     for i in range(m):
         cand = [int(j) for j in idx[i] if abs(int(j) - i) > theiler][:k]
         if not cand:
-            cand = [int(j) for j in idx[i] if int(j) != i][:k]
-        if not cand:
-            cand = [i]
+            cand = [int(j) for j in idx[i] if int(j) != i][:k] or [i]
         nbrs.append(cand)
     return nbrs
 
@@ -183,9 +168,8 @@ def apply_knn_x_swap(X_f, perm_idx, lag, d_x, sequential=False):
 def prepare_data(y, x, lag=1, z=None):
     if lag < 1:
         raise ValueError(f"lag must be >= 1. Received {lag}")
-    y_2d = to_2d_array(y, "y")
+    y_2d, x_2d = to_2d_array(y, "y"), to_2d_array(x, "x")
     validate_target_1d(y_2d)
-    x_2d = to_2d_array(x, "x")
     z_2d = to_2d_array(z, "z") if z is not None else None
     n = len(y_2d)
     if len(x_2d) != n or (z_2d is not None and len(z_2d) != n):
@@ -194,15 +178,14 @@ def prepare_data(y, x, lag=1, z=None):
         raise ValueError(f"Sample size {n} must be greater than lag {lag}")
     X_full, X_restr, y_target = [], [], []
     for t in range(lag, n):
-        y_past = y_2d[t - lag : t].flatten()
-        x_past = x_2d[t - lag : t].flatten()
+        yp, xp = y_2d[t - lag : t].flatten(), x_2d[t - lag : t].flatten()
         if z_2d is not None:
-            z_past = z_2d[t - lag : t].flatten()
-            X_full.append(np.concatenate([y_past, x_past, z_past]))
-            X_restr.append(np.concatenate([y_past, z_past]))
+            zp = z_2d[t - lag : t].flatten()
+            X_full.append(np.concatenate([yp, xp, zp]))
+            X_restr.append(np.concatenate([yp, zp]))
         else:
-            X_full.append(np.concatenate([y_past, x_past]))
-            X_restr.append(y_past)
+            X_full.append(np.concatenate([yp, xp]))
+            X_restr.append(yp)
         y_target.append(y_2d[t, 0])
     return np.array(X_full, dtype=np.float32), np.array(X_restr, dtype=np.float32), np.array(y_target, dtype=np.float32)
 
@@ -210,9 +193,8 @@ def prepare_data(y, x, lag=1, z=None):
 def prepare_sequential_data(y, x, lag=1, z=None):
     if lag < 1:
         raise ValueError(f"lag must be >= 1. Received {lag}")
-    y_2d = to_2d_array(y, "y")
+    y_2d, x_2d = to_2d_array(y, "y"), to_2d_array(x, "x")
     validate_target_1d(y_2d)
-    x_2d = to_2d_array(x, "x")
     z_2d = to_2d_array(z, "z") if z is not None else None
     n = len(y_2d)
     if len(x_2d) != n or (z_2d is not None and len(z_2d) != n):
@@ -221,15 +203,14 @@ def prepare_sequential_data(y, x, lag=1, z=None):
         raise ValueError(f"Sample size {n} must be greater than lag {lag}")
     X_full, X_restr, y_target = [], [], []
     for t in range(lag, n):
-        y_p = y_2d[t - lag : t]
-        x_p = x_2d[t - lag : t]
+        yp, xp = y_2d[t - lag : t], x_2d[t - lag : t]
         if z_2d is not None:
-            z_p = z_2d[t - lag : t]
-            X_full.append(np.hstack([y_p, x_p, z_p]))
-            X_restr.append(np.hstack([y_p, z_p]))
+            zp = z_2d[t - lag : t]
+            X_full.append(np.hstack([yp, xp, zp]))
+            X_restr.append(np.hstack([yp, zp]))
         else:
-            X_full.append(np.hstack([y_p, x_p]))
-            X_restr.append(y_p)
+            X_full.append(np.hstack([yp, xp]))
+            X_restr.append(yp)
         y_target.append(y_2d[t, 0])
     return np.array(X_full, dtype=np.float32), np.array(X_restr, dtype=np.float32), np.array(y_target, dtype=np.float32)
 
@@ -239,9 +220,8 @@ def split_panel_entities(y, x, entity_id, time=None, lag=2, z=None, test_size=0.
         raise ValueError(f"lag must be >= 1. Received {lag}")
     if entity_effects not in ("demean", "dummies", "none"):
         raise ValueError("entity_effects must be 'demean', 'dummies', or 'none'")
-    y_2d = to_2d_array(y, "y")
+    y_2d, x_2d = to_2d_array(y, "y"), to_2d_array(x, "x")
     validate_target_1d(y_2d)
-    x_2d = to_2d_array(x, "x")
     z_2d = to_2d_array(z, "z") if z is not None else None
     ent_arr = np.asarray(entity_id).reshape(-1)
     n_total = len(y_2d)
@@ -257,8 +237,7 @@ def split_panel_entities(y, x, entity_id, time=None, lag=2, z=None, test_size=0.
     _, first_idx = np.unique(ent_arr, return_index=True)
     unique_entities = ent_arr[np.sort(first_idx)]
     n_entities = len(unique_entities)
-    entities = []
-    total_tr, total_te = 0, 0
+    entities, total_tr, total_te = [], 0, 0
     for e_idx, eid in enumerate(unique_entities):
         idx = np.where(ent_arr == eid)[0]
         if time_arr is not None:
@@ -267,17 +246,17 @@ def split_panel_entities(y, x, entity_id, time=None, lag=2, z=None, test_size=0.
         z_e = z_2d[idx].copy() if z_2d is not None else None
         t_e = len(y_e)
         if t_e <= lag + 1:
-            raise ValueError(f"Entity '{eid}' has {t_e} rows; needs >= {lag + 2} for lag={lag}.")
+            raise ValueError(f"Entity '{eid}' has {t_e} rows; needs >= {lag + 2}.")
         m_e = t_e - lag
         split_e = int(m_e * (1.0 - test_size))
         if split_e < 1 or (m_e - split_e) < 1:
             raise ValueError(f"Entity '{eid}' too short ({m_e}) for test_size={test_size}.")
         if entity_effects == "demean":
             tr_end = lag + split_e
-            y_e = y_e - y_e[:tr_end].mean(axis=0, keepdims=True)
-            x_e = x_e - x_e[:tr_end].mean(axis=0, keepdims=True)
+            y_e -= y_e[:tr_end].mean(axis=0, keepdims=True)
+            x_e -= x_e[:tr_end].mean(axis=0, keepdims=True)
             if z_e is not None:
-                z_e = z_e - z_e[:tr_end].mean(axis=0, keepdims=True)
+                z_e -= z_e[:tr_end].mean(axis=0, keepdims=True)
         total_tr += split_e
         total_te += m_e - split_e
         entities.append({
@@ -304,29 +283,23 @@ def attach_panel_conditional_residuals(entities, lag, entity_effects="demean", s
             dum = np.zeros((len(C_e), n_entities), dtype=np.float32)
             dum[:, ent["entity_idx"]] = 1.0
             C_e = np.hstack([C_e, dum])
-        C_tr_list.append(C_e[:raw_sp])
-        C_te_list.append(C_e[raw_sp:])
+        C_tr_list.append(C_e[:raw_sp]); C_te_list.append(C_e[raw_sp:])
         x_tr_list.append(ent["x"][:raw_sp])
-        tr_slices.append((cursor, cursor + raw_sp))
-        cursor += raw_sp
+        tr_slices.append((cursor, cursor + raw_sp)); cursor += raw_sp
         f_e = np.empty(raw_sp, dtype=np.int64)
-        k_eff = min(n_folds, max(2, raw_sp))
-        for fk, idxs in enumerate(np.array_split(np.arange(raw_sp), k_eff)):
+        for fk, idxs in enumerate(np.array_split(np.arange(raw_sp), min(n_folds, max(2, raw_sp)))):
             f_e[idxs] = fk
         fold_list.append(f_e)
-    C_tr_all = np.vstack(C_tr_list)
-    x_tr_all = np.vstack(x_tr_list)
-    folds_all = np.concatenate(fold_list)
+    C_tr_all, x_tr_all, folds_all = np.vstack(C_tr_list), np.vstack(x_tr_list), np.concatenate(fold_list)
     d_x = x_tr_all.shape[1]
     x_hat_tr_all = np.zeros_like(x_tr_all, dtype=np.float32)
     for j in range(d_x):
         for fk in range(n_folds):
             val_m = folds_all == fk
-            tr_m = ~val_m
-            if not val_m.any() or not tr_m.any():
+            if not val_m.any() or not (~val_m).any():
                 continue
             m_cv = _make_residualizer(seed=seed + j)
-            m_cv.fit(C_tr_all[tr_m], x_tr_all[tr_m, j])
+            m_cv.fit(C_tr_all[~val_m], x_tr_all[~val_m, j])
             x_hat_tr_all[val_m, j] = m_cv.predict(C_tr_all[val_m]).astype(np.float32)
         m_full = _make_residualizer(seed=seed + j)
         m_full.fit(C_tr_all, x_tr_all[:, j])
