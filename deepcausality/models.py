@@ -43,6 +43,47 @@ except ImportError:
 DL_MODELS = {"mlp", "res_mlp", "lstm", "gru", "cnn", "cnn_lstm"}
 SEQ_MODELS = {"lstm", "gru", "cnn", "cnn_lstm"}
 
+_MODEL_KWARGS = {
+    "random_forest": {"n_estimators", "max_depth", "n_jobs"},
+    "extra_trees": {"n_estimators", "max_depth", "n_jobs"},
+    "gradient_boosting": {"n_estimators", "learning_rate", "max_depth"},
+    "hist_gradient_boosting": {"n_estimators", "max_iter", "learning_rate", "max_depth", "l2_regularization"},
+    "kernel_ridge": {"kernel", "kr_alpha", "gamma"},
+    "xgboost": {"n_estimators", "learning_rate", "max_depth", "n_jobs"},
+    "lightgbm": {"n_estimators", "learning_rate", "max_depth", "n_jobs"},
+    "mlp": {"learning_rate", "hidden_units", "dropout_rate", "weight_decay", "clipnorm", "epochs", "batch_size", "early_stopping", "validation_split", "patience"},
+    "res_mlp": {"learning_rate", "hidden_units", "dropout_rate", "weight_decay", "clipnorm", "epochs", "batch_size", "early_stopping", "validation_split", "patience"},
+    "lstm": {"learning_rate", "hidden_units", "dropout_rate", "weight_decay", "clipnorm", "epochs", "batch_size", "early_stopping", "validation_split", "patience"},
+    "gru": {"learning_rate", "hidden_units", "dropout_rate", "weight_decay", "clipnorm", "epochs", "batch_size", "early_stopping", "validation_split", "patience"},
+    "cnn": {"learning_rate", "hidden_units", "dropout_rate", "weight_decay", "clipnorm", "epochs", "batch_size", "early_stopping", "validation_split", "patience", "kernel_size"},
+    "cnn_lstm": {"learning_rate", "hidden_units", "dropout_rate", "weight_decay", "clipnorm", "epochs", "batch_size", "early_stopping", "validation_split", "patience", "kernel_size"},
+}
+
+
+def validate_model_kwargs(model_type, kwargs):
+    """Reject unsupported estimator options before fitting begins."""
+    key = str(model_type).lower()
+    if key not in _MODEL_KWARGS:
+        supported = ", ".join(sorted(_MODEL_KWARGS))
+        raise ValueError(f"Unknown model_type {model_type!r}. Supported models: {supported}.")
+    allowed = _MODEL_KWARGS[key]
+    unknown = sorted(set(kwargs) - allowed)
+    if unknown:
+        raise ValueError(
+            f"Unsupported parameters for model_type={key!r}: {unknown}. "
+            f"Accepted parameters: {sorted(allowed)}."
+        )
+    for name in ("n_estimators", "max_iter", "hidden_units", "batch_size", "patience", "kernel_size"):
+        if name in kwargs and (isinstance(kwargs[name], bool) or int(kwargs[name]) != kwargs[name] or kwargs[name] < 1):
+            raise ValueError(f"{name} must be a positive integer.")
+    for name in ("learning_rate", "kr_alpha", "clipnorm"):
+        if name in kwargs and (not np.isfinite(kwargs[name]) or kwargs[name] <= 0):
+            raise ValueError(f"{name} must be finite and strictly positive.")
+    if "dropout_rate" in kwargs and not 0 <= kwargs["dropout_rate"] < 1:
+        raise ValueError("dropout_rate must be in [0, 1).")
+    if "validation_split" in kwargs and not 0 <= kwargs["validation_split"] < 0.5:
+        raise ValueError("validation_split must be in [0, 0.5).")
+
 
 def _set_tf_seed(seed):
     if TF_AVAILABLE and seed is not None:
