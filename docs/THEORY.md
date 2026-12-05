@@ -86,10 +86,10 @@ $$
 The reported one-sided Monte Carlo $p$-value is
 
 $$
-\hat{p} = \frac{1 + \sum_{b=1}^{B} \mathbf{1}(S_b^* \geq S_{\mathrm{obs}})}{B + 1}.
+\hat{p} = \frac{1 + \sum_{b=1}^{B} I(S_b^* \geq S_{\mathrm{obs}})}{B + 1}.
 $$
 
-Here, $\mathbf{1}(A)$ equals 1 when statement $A$ is true and 0 otherwise. The plus-one correction prevents a zero Monte Carlo $p$-value. Its minimum possible value is $1/(B+1)$. Consequently, the permutation count should be chosen to provide adequate $p$-value resolution for the intended reporting and decision thresholds. For example, 999 permutations provide a minimum $p$-value of 0.001.
+Here, $I(A)$ is 1 when statement $A$ is true and 0 otherwise. The plus-one correction prevents a zero Monte Carlo $p$-value. Its minimum possible value is $1/(B+1)$. Consequently, the permutation count should be chosen to provide adequate $p$-value resolution for the intended reporting and decision thresholds. For example, 999 permutations provide a minimum $p$-value of 0.001.
 
 The reported standardized score is
 
