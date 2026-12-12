@@ -1,19 +1,16 @@
-# Synthetic validation study
+# Expanded factorial Monte Carlo validation
 
-A reproducible synthetic validation driver is provided at `research/run_validation_study.py` with a companion Colab notebook. It defines a null process, a linear lagged-X effect, and a nonlinear lagged-X effect. In all scenarios Z is an observed common driver of X and Y.
+The driver crosses sample sizes 250/500/1,000 and circular block lengths 3/5/10. It includes four null DGPs: independent X innovations, an observed common driver of X and Y, autocorrelated X without a lagged-X effect on Y, and nonlinear common-driver confounding. Alternatives are linear and tanh nonlinear lagged-X effects at strengths 0.25, 0.55, and 0.85.
 
-Run:
+Defaults are 100 independent replicates per cell and 499 resamples per replicate, chronological 25% holdout, lag 2, random forest (100 trees, depth 6), alpha .05. This is 36 null cells plus 54 alternative cells = 90 cells and 9,000 test runs. The design is computationally substantial.
 
+Pilot:
 ```bash
-python research/run_validation_study.py --replicates 30 --permutations 199 --n 400 --output validation_results
+python research/run_validation_study.py --replicates 5 --permutations 39 --n-values 250 --block-lengths 5 --effect-strengths 0.55 --output pilot_results
+```
+Full:
+```bash
+python research/run_validation_study.py --replicates 100 --permutations 499 --output full_results
 ```
 
-The script writes replicate-level CSV results, a scenario summary, and environment metadata. It uses fixed, recorded seeds and the conditional residual resampling option. That option is an approximate conditional resampling scheme, not an exact conditional randomization test.
-
-Rejection fractions are conditional on the stated DGP, sample size, effect sizes, learner, lag, holdout, block length, permutation count, and seed schedule. They are not universal size or power guarantees. Report binomial uncertainty, vary design parameters, and archive all outputs. Execute the full Monte Carlo study against the exact tagged release before quoting empirical size or power.
-
-## Archived execution (12 December 2026)
-
-An executed 30-replicate-per-scenario run using release 1.4.0 is archived in [`research/results/2026-12-12/`](../research/results/2026-12-12/README.md). The observed rejection fractions were 1/30 (3.3%) under the null DGP, 27/30 (90.0%) under the linear alternative, and 29/30 (96.7%) under the nonlinear alternative. The respective 95% Wilson intervals were 0.6%–16.7%, 74.4%–96.5%, and 83.3%–99.4%.
-
-The null interval is wide; this run is not sufficient to establish nominal 5% size control. Alternative rejection fractions are design-specific empirical detection rates. The residual conditional null remains approximate. See the run README, raw replicate CSV, summary CSV, environment metadata, and figure for all details. Broader claims require additional DGPs and sensitivity analyses.
+Report each null cell separately with its Wilson interval; do not average away calibration failures. Only interpret alternative rejection rates as power after null calibration is acceptable. The residual conditional resampling method is approximate, not an exact conditional randomization test. The test assesses incremental predictive information, not structural/intervention causality. No results are claimed until the full run is executed and its raw outputs checked.
