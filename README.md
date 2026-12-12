@@ -246,3 +246,8 @@ Continuous integration runs the core tests on Python 3.10–3.13 and separately 
 
 ## License
 MIT. See [`LICENSE`](LICENSE).
+
+
+## Reproducible software-paper validation
+
+A controlled synthetic validation driver is available at [research/run_validation_study.py](research/run_validation_study.py), with the design documented in [docs/VALIDATION_STUDY.md](docs/VALIDATION_STUDY.md). It evaluates null, linear-effect and nonlinear-effect data-generating processes and writes replicate-level results plus environment metadata. The residual conditional resampling scheme is approximate; empirical rejection rates must be estimated from executed runs and must not be assumed from software tests. A Colab notebook is provided at [notebooks/validation_study_colab.ipynb](notebooks/validation_study_colab.ipynb).
