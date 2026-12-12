@@ -39,7 +39,8 @@ def main():
     ap.add_argument("--seed",type=int,default=20261212)
     ap.add_argument("--workers",type=int,default=1)
     a=ap.parse_args()
-    if a.replicates < 1 or a.permutations < 20: raise ValueError("Use >=1 replicate and >=20 permutations for alpha=.05.")
+    if a.replicates < 1 or a.permutations < 20:
+        raise ValueError("Use >=1 replicate and >=20 permutations for alpha=.05.")
     out=Path(a.output); out.mkdir(parents=True,exist_ok=True)
     records=[]
     for si,scenario in enumerate(("null","linear","nonlinear")):
@@ -51,7 +52,9 @@ def main():
                 n_permutations=a.permutations,block_size=5,bootstrap_type="circular",
                 conditional_null="residual",alpha=.05,n_jobs_perm=a.workers,
                 n_estimators=100,max_depth=6,n_jobs=1)
-            records.append({"scenario":scenario,"replicate":r+1,"seed":seed,
+            # Avoid bare "null": pandas treats it as NA by default when reading CSV.
+            scenario_label = "null_dgp" if scenario == "null" else scenario
+            records.append({"scenario":scenario_label,"replicate":r+1,"seed":seed,
                 "p_value":float(result["p_value"]),"reject_5pct":bool(result["p_value"]<.05),
                 "mse_restricted":float(result["mse_restricted"]),
                 "mse_full":float(result["mse_full"]),
